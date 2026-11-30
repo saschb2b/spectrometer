@@ -7,13 +7,13 @@ import { AnalysisPipeline } from "./pipeline";
  * End-to-end: synthetic apartment → baseline → unknown clusters → recognition of recurrences.
  * Uses the same pipeline the browser runs.
  */
-function runScene(seconds: number) {
+function runScene(seconds: number, baseline = true) {
   const sr = 48000;
   const scene = new DemoScene(sr, 7);
   const pipe = new AnalysisPipeline({ sampleRate: sr, fftSize: 8192 });
   const profiles: DetectorProfile[] = [];
   const occurrences: Occurrence[] = [];
-  pipe.startBaseline(5);
+  if (baseline) pipe.startBaseline(5);
   const chunk = new Float32Array(2048);
   while (scene.time < seconds) {
     scene.render(chunk);
@@ -132,5 +132,21 @@ describe("SoundDetector on the demo apartment", () => {
   it("learns exactly three hums and two short sounds", () => {
     expect(profiles.filter((p) => (p.kind ?? "sustained") === "sustained")).toHaveLength(3);
     expect(profiles.filter((p) => p.kind === "short")).toHaveLength(2);
+  });
+});
+
+describe("SoundDetector without a baseline (fresh browser)", () => {
+  // Regression: unmeasurable bands above Nyquist kept a 0 dB floor, which made the room "0 dBFS loud"
+  // for the audibility gate, so nothing was ever detected until a baseline was captured.
+  const { pipe, profiles, occurrences } = runScene(110, false);
+
+  it("detects hums and short sounds against the adaptive noise floor", () => {
+    expect(pipe.currentBaseline).toBeNull();
+    const f = DEMO_TIMELINE.fridge;
+    expect(occurrences.some((o) => overlaps(o, f.start, f.start + f.on))).toBe(true);
+    expect(occurrences.some((o) => overlaps(o, DEMO_TIMELINE.knocks[0], DEMO_TIMELINE.knocks[0] + 1))).toBe(
+      true,
+    );
+    expect(profiles.filter((p) => p.kind === "short").length).toBeGreaterThanOrEqual(2);
   });
 });

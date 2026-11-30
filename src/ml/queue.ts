@@ -62,6 +62,11 @@ function subscribe(l: () => void) {
   };
 }
 
+/** Number of clips waiting for (or in) classification, outside React. */
+export function pendingClassifications(): number {
+  return pending;
+}
+
 /** Number of clips waiting for (or in) classification. */
 export function usePendingClassifications(): number {
   return useSyncExternalStore(

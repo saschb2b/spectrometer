@@ -452,7 +452,10 @@ export class SoundDetector {
     for (let b = 0; b < BAND_COUNT; b++) {
       const raw = bandDb[b];
       if (Number.isNaN(raw)) {
+        // Not measurable (e.g. above Nyquist). Its floor must not count as room level either:
+        // a stale 0 dB here made the whole room "0 dBFS loud" and nothing audible without a baseline.
         this.smoothed[b] = Number.NaN;
+        this.floor[b] = Number.NaN;
         continue;
       }
       const v = Math.max(-160, raw);

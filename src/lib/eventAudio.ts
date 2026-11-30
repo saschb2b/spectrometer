@@ -39,7 +39,7 @@ function overlappingSources(event: SoundEvent, ws: Workspace): SoundProfile[] {
  * The audio of an event, as recorded or isolated. `raw` is the unlevelled signal (for download);
  * `samples` is levelled for listening (event at ~−20 dBFS RMS, peaks ≤ −1 dBFS).
  */
-async function eventTrack(
+export async function eventTrack(
   event: SoundEvent,
   profile: SoundProfile | undefined,
   ws: Workspace,

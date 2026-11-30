@@ -17,6 +17,7 @@ import { SpectrumPanel } from "./SpectrumPanel";
 import { StartOverlay } from "./StartOverlay";
 import { Sidebar } from "./sidebar/Sidebar";
 import { TopBar } from "./TopBar";
+import { AgentBridge } from "@/agent/AgentBridge";
 
 /** Keeps the colour range fitted to the room: noise floor at the bottom, recent peaks at the top. */
 function useAutoRange() {
@@ -146,6 +147,7 @@ export function Dashboard() {
         minHeight: 640,
       }}
     >
+      <AgentBridge />
       <TopBar />
       {view === "lab" ? <Lab /> : null}
       <Box

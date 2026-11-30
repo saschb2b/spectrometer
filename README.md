@@ -83,6 +83,7 @@ npm run check        # typecheck, lint, format, unit tests
 npm run trace        # detector timeline on the synthetic demo apartment
 npm run bench:isolate # isolation quality on synthetic mixtures
 npm run classify:check # the sound model on test sounds (INPUT=clip.wav for your own)
+npm run agent -- status # ask a running app tab (agent bridge; also an MCP server, see AGENTS.md)
 npm run build        # static export to out/
 npm run screenshots  # e2e smoke test + regenerate docs/screenshots (after build)
 ```

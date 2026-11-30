@@ -21,6 +21,7 @@ There is no backend. Audio never leaves the browser.
 | `npm run trace`                       | Prints the detector's timeline vs. ground truth for the synthetic demo apartment |
 | `npm run bench:isolate`               | Isolation quality (SDR) on synthetic mixtures with known parts                   |
 | `npm run isolate:file`                | Isolate a real WAV (`INPUT=… OUTDIR=…`), prints before/after levels              |
+| `npm run agent -- <method> [json]`    | Ask a running app tab via the agent bridge (status, sources, events, clip, …)    |
 | `npm run classify:check`              | Sound model on bench sounds (+ `INPUT=clip.wav`): labels and grouping similarity |
 | `npm run build`                       | Static export to `out/` (set `NEXT_PUBLIC_BASE_PATH=/spectrometer` for Pages)    |
 | `npm run screenshots`                 | E2E smoke test on `out/` + regenerates `docs/screenshots/*.png` (needs a build)  |
@@ -166,6 +167,24 @@ under `basePath`, on first use, and runs in the browser.
 
 Known limitation: sweeping tones (the kettle) match the static band template weakly, so they are
 recognised late or as `cluster` matches after the fact.
+
+## Agent bridge (MCP): reading a real session
+
+Real recordings live in the user's browser (localStorage, IndexedDB). The agent bridge lets an agent
+read them directly. `mcp/server.mjs` is an MCP server (registered in `.mcp.json`) that listens on
+`ws://127.0.0.1:47913`. The app (`src/agent/bridge.ts`) connects out to it, on by default on
+localhost and opt-in on the published site (Settings → Agent). Only the app's own origins may connect.
+
+Tools: `status` (what it hears now, levels, device, model state, settings), `list_sources`,
+`get_source` (fingerprint and all events), `list_events`, `get_clip` (saves the event's audio as a WAV
+in `.agent/clips/`, recorded or isolated, ready for `npm run classify:check` / `npm run isolate:file`)
+and `classify` (runs the sound model, also on the demo). Everything is read-only except `classify`.
+Without MCP, use the same calls from the shell: `npm run agent -- events '{"limit":20}'`. Only one
+bridge (MCP server or CLI) can own the port at a time.
+
+Use it to tune on real data: list what was detected, pull clips of doubtful events, and replay them
+through the tools in `scripts/`. Editing files reloads a dev tab (Fast Refresh), which stops a running
+recording. Work in a separate worktree/dev server while the user records.
 
 ## Verifying UI changes
 

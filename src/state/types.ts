@@ -124,4 +124,6 @@ export interface Settings {
   autoClassify: boolean;
   /** Let the classifier name new sources. */
   autoName: boolean;
+  /** Let a local agent read this session (MCP server in mcp/). Unset: on for localhost only. */
+  agentBridge?: boolean;
 }

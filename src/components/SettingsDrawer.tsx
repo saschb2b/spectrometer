@@ -20,6 +20,7 @@ import { splOffset } from "@/dsp/calibration";
 import { useStore, useWorkspace } from "@/state/store";
 import type { Workspace } from "@/state/types";
 import { CalibrationDrop } from "./CalibrationDrop";
+import { bridgeEnabled, useBridgeState } from "@/agent/AgentBridge";
 import { Kbd } from "./Panel";
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
@@ -88,6 +89,7 @@ export function SettingsDrawer() {
 
   const sr = stream?.sampleRate ?? 48000;
   const det = settings.detector;
+  const bridge = useBridgeState();
 
   const exportData = () => {
     const blob = new Blob([JSON.stringify({ version: 1, workspace: ws }, null, 1)], {
@@ -414,6 +416,26 @@ export function SettingsDrawer() {
               disabled={!settings.autoClassify}
               onChange={(_, v) => {
                 setSettings({ autoName: v });
+              }}
+            />
+          </Row>
+        </Section>
+
+        <Section title="Agent">
+          <Row
+            label="Let a local AI agent read this session"
+            hint={`For Claude Code and other MCP clients on this computer (server: mcp/server.mjs). Sources, events, model labels and clips on request; nothing leaves this computer. ${
+              bridge === "connected"
+                ? "Connected."
+                : bridge === "waiting"
+                  ? "Waiting for the MCP server…"
+                  : "Off."
+            }`}
+          >
+            <Switch
+              checked={bridgeEnabled(settings.agentBridge)}
+              onChange={(_, v) => {
+                setSettings({ agentBridge: v });
               }}
             />
           </Row>

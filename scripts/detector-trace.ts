@@ -1,6 +1,7 @@
 /**
  * Prints the detector's decisions over the synthetic demo apartment — the fastest way to see what a
- * change to src/dsp/ does. Run with `npm run trace` (optionally TRACE_SECONDS=300, TRACE_FFT=16384).
+ * change to src/dsp/ does. Run with `npm run trace` (optionally TRACE_SECONDS=300, TRACE_FFT=16384,
+ * TRACE_NO_BASELINE=1).
  *
  * Expected shape (seed 7): Fridge, Technical room and Kettle each appear once as "new", and every
  * later cycle is "presence" (recognised live) on the same profile id.
@@ -15,7 +16,8 @@ it("detector trace", () => {
   const sr = 48000;
   const scene = new DemoScene(sr, 7);
   const pipe = new AnalysisPipeline({ sampleRate: sr, fftSize });
-  pipe.startBaseline(5);
+  // TRACE_NO_BASELINE=1: never capture one (adaptive noise floor), like a fresh browser.
+  if (!process.env.TRACE_NO_BASELINE) pipe.startBaseline(5);
   const chunk = new Float32Array(2048);
   const names = new Map<string, string>();
   const lines: string[] = [];
