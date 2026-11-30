@@ -12,6 +12,7 @@ import { useStore, useWorkspace } from "@/state/store";
 import type { SoundProfile } from "@/state/types";
 import { FingerprintChart } from "./FingerprintChart";
 import { LabSection } from "./LabSection";
+import { RecognitionStatus } from "./RecognitionStatus";
 import { SoundMap } from "./SoundMap";
 import { mergeSuggestions, similarityWord, sourceStats } from "./summary";
 import { undoable } from "./undo";
@@ -69,10 +70,12 @@ export function Overview() {
         </Typography>
       </Box>
 
+      <RecognitionStatus />
+
       {suggestions.length > 0 ? (
         <LabSection
           title="Same sound?"
-          hint="These sources have very similar fingerprints. Merging keeps all their events."
+          hint="These sources have very similar fingerprints and sound alike to the sound model. Merging keeps all their events."
         >
           <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", lg: "1fr 1fr" }, gap: 1.5 }}>
             {suggestions.map((s) => (

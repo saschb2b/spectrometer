@@ -5,3 +5,6 @@ package-lock.json
 docs/screenshots
 test-results
 playwright-report
+public/ort
+public/models
+src/ml/fixtures

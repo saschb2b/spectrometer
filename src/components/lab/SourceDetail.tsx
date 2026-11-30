@@ -22,6 +22,7 @@ import { Compare } from "./Compare";
 import { FingerprintChart } from "./FingerprintChart";
 import { LabSection } from "./LabSection";
 import { OccurrenceGallery } from "./OccurrenceGallery";
+import { SoundsLike } from "./SoundsLike";
 import { describeSource, fingerprintSpread, sourceStats } from "./summary";
 import { WeekHeatmap } from "./WeekHeatmap";
 
@@ -105,6 +106,11 @@ function Header({ profile: p }: { profile: SoundProfile }) {
           ))}
         </TextField>
       </Box>
+      {p.autoNamed ? (
+        <Typography variant="caption" sx={{ color: "text.secondary", mt: -1 }}>
+          Named automatically from how it sounds. Type a name to replace it.
+        </Typography>
+      ) : null}
       <Box sx={{ display: "flex", gap: 1, flexWrap: "wrap" }}>
         <Tooltip title="Switch to the live view with only this source's frequencies visible">
           <Button
@@ -226,6 +232,8 @@ function OverviewTab({ profile: p }: { profile: SoundProfile }) {
         />
         <Stat label="Last heard" value={r.lastSeen !== null ? timeAgo(r.lastSeen, now) : "—"} />
       </Box>
+
+      <SoundsLike profile={p} />
 
       <LabSection
         title="Fingerprint"

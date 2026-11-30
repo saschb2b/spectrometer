@@ -3,6 +3,7 @@ import type { CalibrationData } from "@/dsp/calibration";
 import type { ColormapName } from "@/dsp/colormaps";
 import type { DetectorSettings, ProfileKind } from "@/dsp/detector";
 import type { Weighting } from "@/dsp/units";
+import type { EventML, SourceML } from "@/ml/autoLabel";
 
 export type FreqScale = "log" | "linear" | "mel";
 
@@ -36,6 +37,10 @@ export interface SoundProfile {
   category?: SourceCategory;
   /** Free-form notes from the user (where it comes from, what was tried, …). */
   notes?: string;
+  /** What the sound classifier has learned about this source (see src/ml/autoLabel.ts). */
+  ml?: SourceML;
+  /** Name chosen by the classifier; cleared as soon as the user renames. */
+  autoNamed?: boolean;
   /** Still detected, but not highlighted or counted as a disturbance. */
   muted: boolean;
   createdAt: number;
@@ -70,6 +75,10 @@ export interface SoundEvent {
   sig?: string;
   /** Set when the user confirmed (true) the assignment in the Lab. */
   verified?: boolean;
+  /** Classifier output for this event. */
+  ml?: EventML;
+  /** Reassigned by the classifier (it clearly sounded like another source). */
+  autoMoved?: boolean;
 }
 
 export interface Clip {
@@ -111,4 +120,8 @@ export interface Settings {
   deviceId: string | null;
   /** Fit the colour range to the noise floor and loudest sounds automatically. */
   autoRange: boolean;
+  /** Recognise sound types with the local classifier (downloads the model once). */
+  autoClassify: boolean;
+  /** Let the classifier name new sources. */
+  autoName: boolean;
 }

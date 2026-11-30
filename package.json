@@ -23,7 +23,10 @@
     "screenshots": "node scripts/screenshots.mjs",
     "trace": "vitest run -c vitest.trace.config.ts",
     "bench:isolate": "vitest run -c vitest.bench.config.ts scripts/isolation-bench.ts",
-    "isolate:file": "vitest run -c vitest.bench.config.ts scripts/isolate-file.ts"
+    "isolate:file": "vitest run -c vitest.bench.config.ts scripts/isolate-file.ts",
+    "predev": "node scripts/copy-ort.mjs",
+    "prebuild": "node scripts/copy-ort.mjs",
+    "classify:check": "vitest run -c vitest.bench.config.ts scripts/classify-check.ts"
   },
   "dependencies": {
     "@emotion/cache": "^11.14.0",
@@ -33,6 +36,7 @@
     "@mui/material": "^9.6.0",
     "@mui/material-nextjs": "^9.6.0",
     "next": "^16.4.6",
+    "onnxruntime-web": "^1.31.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "zustand": "^5.1.0"

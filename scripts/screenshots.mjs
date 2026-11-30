@@ -4,7 +4,7 @@
  *
  * Serves the static export in ./out (run `npm run build` first) or uses --url, drives the demo
  * apartment through the `window.spectrometer` automation hook, asserts that the detector learns
- * and recognises sources, and writes PNGs to docs/screenshots/.
+ * and recognises sources, that the sound model loads and runs, and writes PNGs to docs/screenshots/.
  *
  *   npm run build && npm run screenshots
  *   npm run screenshots -- --url http://localhost:3000
@@ -24,6 +24,8 @@ mkdirSync(outDir, { recursive: true });
 const TYPES = {
   ".html": "text/html",
   ".js": "text/javascript",
+  ".mjs": "text/javascript",
+  ".wasm": "application/wasm",
   ".css": "text/css",
   ".svg": "image/svg+xml",
   ".png": "image/png",
@@ -204,6 +206,19 @@ try {
   await page.waitForTimeout(1500);
   await page.screenshot({ path: join(outDir, "lab-occurrences.png") });
   log("lab-occurrences.png");
+
+  // The sound model loads from the static site (ONNX Runtime wasm and model under basePath) and runs.
+  const heard = await page.evaluate(() => {
+    const sr = 48000;
+    const tone = Float32Array.from(
+      { length: sr * 2 },
+      (_, i) => 0.3 * Math.sin((2 * Math.PI * 440 * i) / sr),
+    );
+    return window.spectrometer.classify(tone, sr);
+  });
+  log("sound model, 440 Hz tone:", heard.map(([n, p]) => `${n} ${Math.round(p * 100)}%`).join(" · "));
+  if (heard.length !== 5 || !heard.every(([n, p]) => typeof n === "string" && Number.isFinite(p)))
+    fail("sound model did not run");
 } finally {
   await browser.close();
   server?.close();

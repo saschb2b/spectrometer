@@ -13,6 +13,9 @@ export default defineConfig([
     "next-env.d.ts",
     "test-results/**",
     "playwright-report/**",
+    // Copied ONNX Runtime build (scripts/copy-ort.mjs) and model files.
+    "public/ort/**",
+    "public/models/**",
   ]),
   ...nextVitals,
   ...nextTs,

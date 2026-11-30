@@ -18,6 +18,7 @@ import { clockTime } from "@/lib/format";
 import { useStore, useWorkspace } from "@/state/store";
 import type { SoundEvent, SoundProfile } from "@/state/types";
 import { playEvent } from "@/lib/eventAudio";
+import { useAudioSetLabels } from "@/ml/hooks";
 import { ClipPlayer } from "../audio/ClipPlayer";
 import { typicality } from "./summary";
 import { undoable } from "./undo";
@@ -136,11 +137,15 @@ function OccurrenceCard({
   onFocus: () => void;
 }) {
   const ws = useWorkspace();
+  const labels = useAudioSetLabels();
   const [menu, setMenu] = useState<HTMLElement | null>(null);
   const others = ws.profiles.filter((p) => p.id !== profile.id && p.kind === profile.kind);
 
   const label =
     typical === null ? null : typical >= 0.8 ? "Typical" : typical >= 0.6 ? "Somewhat unusual" : "Unusual";
+  const heard = e.ml?.top.at(0);
+  const heardText =
+    heard && labels ? `Sounds like ${labels[heard[0]]} ${String(Math.round(heard[1] * 100))} %` : null;
 
   return (
     <Box
@@ -162,6 +167,11 @@ function OccurrenceCard({
             {clockTime(e.start)} · {formatDuration((e.end - e.start) / 1000)}
           </Typography>
         </Box>
+        {heardText || e.autoMoved ? (
+          <Typography variant="caption" sx={{ color: "text.secondary", display: "block" }} noWrap>
+            {[heardText, e.autoMoved ? "moved here automatically" : null].filter(Boolean).join(" · ")}
+          </Typography>
+        ) : null}
         <Box sx={{ display: "flex", alignItems: "center", gap: 0.5, mt: 0.5 }}>
           <Typography variant="caption" sx={{ color: "text.secondary", flex: 1 }} noWrap>
             {e.verified ? "Confirmed" : (label ?? "—")} · +{Math.round(e.peakExcessDb)} dB

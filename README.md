@@ -26,6 +26,11 @@ have no mic at hand)
   learned from the quiet moments around the event) without losing your place. A docked player follows
   you across views and downloads either version as WAV. A night timeline
   shows what happened hour by hour.
+- **Sound types, named for you.** A small sound model (EfficientAT, trained on Google's AudioSet with
+  527 sound types) listens to each recorded clip, in your browser. It suggests what a source is
+  ("Sounds like: Mechanical fan 62 %"), names new sources once it is sure, moves a misfiled event to the
+  source it clearly belongs to, and points out unusual occurrences for review. It downloads once (20 MB)
+  and can be switched off in the settings.
 - **Isolate.** Fade everything outside one source's frequency footprint to see only that sound.
 - **Record and review.** Live and review are one timeline (scroll back, Space to return). Record a time
   frame or save the last 10/30/60 s as a 32-bit float WAV.
@@ -77,6 +82,7 @@ npm run dev          # http://localhost:3000
 npm run check        # typecheck, lint, format, unit tests
 npm run trace        # detector timeline on the synthetic demo apartment
 npm run bench:isolate # isolation quality on synthetic mixtures
+npm run classify:check # the sound model on test sounds (INPUT=clip.wav for your own)
 npm run build        # static export to out/
 npm run screenshots  # e2e smoke test + regenerate docs/screenshots (after build)
 ```
@@ -94,4 +100,6 @@ Pages → Source: GitHub Actions**.
 
 ## License
 
-MIT
+MIT. The sound model is [EfficientAT](https://github.com/fschmid56/EfficientAT) `mn10_as` by Florian
+Schmid et al. (MIT), the class names come from the
+[AudioSet ontology](https://research.google.com/audioset/) (CC BY 4.0).

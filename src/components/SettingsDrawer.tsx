@@ -393,6 +393,32 @@ export function SettingsDrawer() {
           </Row>
         </Section>
 
+        <Section title="Recognition">
+          <Row
+            label="Recognise sound types"
+            hint="A small sound model (AudioSet, 527 sound types) listens to each recorded clip in this browser. It downloads once (20 MB); no audio leaves the device. Microphone recordings only."
+          >
+            <Switch
+              checked={settings.autoClassify}
+              onChange={(_, v) => {
+                setSettings({ autoClassify: v });
+              }}
+            />
+          </Row>
+          <Row
+            label="Name new sources automatically"
+            hint="Gives an unnamed source a name once the model hears the same sound type in its clips. Names you type are never changed."
+          >
+            <Switch
+              checked={settings.autoName}
+              disabled={!settings.autoClassify}
+              onChange={(_, v) => {
+                setSettings({ autoName: v });
+              }}
+            />
+          </Row>
+        </Section>
+
         <Section title="Data">
           <Typography variant="caption" sx={{ color: "text.secondary", mt: -1 }}>
             Sources, events and the baseline are stored in this browser. Export them to back up or move to

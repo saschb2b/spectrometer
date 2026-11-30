@@ -2,6 +2,7 @@ import { signatureSimilarity } from "@/dsp/detector";
 import { formatDuration, formatHz } from "@/dsp/units";
 import { type Rhythm, rhythm, weekHourMatrix } from "@/lib/patterns";
 import { decodeSignature } from "@/lib/sigCodec";
+import { cosine } from "@/ml/autoLabel";
 import type { SoundEvent, SoundProfile } from "@/state/types";
 
 export interface SourceStats {
@@ -76,10 +77,16 @@ export function describeSource(p: SoundProfile, s: SourceStats): string {
   return `${parts.join(", ")}.`;
 }
 
-/** Similarity of an event to its source (0…1) — "typical" vs "unusual". */
+/**
+ * Similarity of an event to its source (0…1) — "typical" vs "unusual". With a classified clip, the
+ * lower of the band fingerprint and the sound model's similarity: unusual if either says so (the
+ * model hears all hums as alike, the fingerprint tells them apart).
+ */
 export function typicality(p: SoundProfile, e: SoundEvent): number | null {
-  if (!e.sig) return null;
-  return signatureSimilarity(decodeSignature(e.sig), e.tonal, p.signature, p.tonal);
+  const fp = e.sig ? signatureSimilarity(decodeSignature(e.sig), e.tonal, p.signature, p.tonal) : null;
+  const heard = e.ml?.sim ?? null;
+  if (fp === null) return heard;
+  return heard === null ? fp : Math.min(fp, Math.max(0, heard));
 }
 
 export function similarityWord(s: number): string {
@@ -109,6 +116,11 @@ export function mergeSuggestions(
           Math.min(a.durationSec, b.durationSec) / Math.max(a.durationSec, b.durationSec),
           0.25,
         );
+      }
+      // Both known to the sound model: it can veto (a hum is not a knock) but not raise the score,
+      // since it hears all hums as alike.
+      if (a.ml && b.ml && a.ml.n >= 2 && b.ml.n >= 2) {
+        score = Math.min(score, Math.max(0, cosine(a.ml.centroid, b.ml.centroid)));
       }
       if (score >= min) out.push({ a, b, score, key });
     }

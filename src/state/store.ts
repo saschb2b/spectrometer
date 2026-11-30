@@ -14,6 +14,9 @@ import { type WakeState, keepAwake, releaseAwake } from "@/lib/wakeLock";
 import { deleteSnippets, saveSnippet } from "./snippets";
 import type { Clip, Settings, SoundEvent, SoundProfile, View, Workspace } from "./types";
 import { decodeSignature, encodeSignature } from "@/lib/sigCodec";
+import { addToSource, betterSource, cosine, suggestName, topClasses } from "@/ml/autoLabel";
+import type { Classification } from "@/ml/classifier";
+import { queueClassification } from "@/ml/queue";
 
 export const PROFILE_COLORS = [
   "#FF5C8A",
@@ -51,6 +54,8 @@ export const DEFAULT_SETTINGS: Settings = {
   baselineSec: 10,
   deviceId: null,
   autoRange: true,
+  autoClassify: true,
+  autoName: true,
 };
 
 const emptyWorkspace = (): Workspace => ({ baseline: null, profiles: [], events: [], unknownCounter: 0 });
@@ -103,6 +108,9 @@ interface Actions {
   moveEvent: (eventId: string, toProfileId: string | null) => void;
   removeEvent: (eventId: string) => void;
   verifyEvent: (eventId: string, verified: boolean) => void;
+  applyClassification: (eventId: string, result: Classification, labels: readonly string[]) => void;
+  /** Classify every kept clip that has not been classified yet. */
+  classifyPending: () => void;
   goLive: () => void;
   freezeAt: (time: number) => void;
   focusEvent: (event: SoundEvent) => void;
@@ -200,6 +208,8 @@ export const useStore = create<Store>()(
             if (!ev) return;
             if (ws.profiles.find((p) => p.id === ev.profileId)?.muted) return;
             void saveSnippet(ev.id, snippet, kind === "mic");
+            // The demo's synthetic sounds are outside what the model knows; only real recordings get labels.
+            if (kind === "mic" && get().settings.autoClassify) queueClassification(ev.id);
             patchWs((w) => {
               const withSnippet = w.events.map((e) => (e.id === ev.id ? { ...e, snippetId: ev.id } : e));
               const { events, drop } = pruneSnippets(withSnippet);
@@ -427,10 +437,79 @@ export const useStore = create<Store>()(
         },
 
         updateProfile: (id, patch) => {
+          // A name typed by the user always wins over the classifier's.
+          const extra = patch.name !== undefined && patch.autoNamed === undefined ? { autoNamed: false } : {};
           patchWs((w) => ({
             ...w,
-            profiles: w.profiles.map((p) => (p.id === id ? { ...p, ...patch } : p)),
+            profiles: w.profiles.map((p) => (p.id === id ? { ...p, ...patch, ...extra } : p)),
           }));
+        },
+
+        applyClassification: (eventId, result, labels) => {
+          const settings = get().settings;
+          patchWs((w) => {
+            const ev = w.events.find((e) => e.id === eventId);
+            if (!ev) return w;
+            const current = w.profiles.find((p) => p.id === ev.profileId);
+            if (!current) return w;
+            const sameKind = w.profiles.filter((p) => p.kind === current.kind);
+            const move = ev.verified ? null : betterSource(result.embedding, current.id, sameKind);
+            const targetId = move ? move.id : current.id;
+            const sim = move ? move.sim : current.ml ? cosine(result.embedding, current.ml.centroid) : null;
+            const dur = (ev.end - ev.start) / 1000;
+            const profiles = w.profiles.map((p) => {
+              let q = p;
+              if (move && p.id === current.id) {
+                q = {
+                  ...q,
+                  occurrences: Math.max(0, q.occurrences - 1),
+                  totalSec: Math.max(0, q.totalSec - dur),
+                };
+              }
+              if (p.id === targetId) {
+                q = { ...q, ml: addToSource(q.ml, result.probs, result.embedding) };
+                if (move) {
+                  q = {
+                    ...q,
+                    occurrences: q.occurrences + 1,
+                    totalSec: q.totalSec + dur,
+                    lastSeen: Math.max(q.lastSeen, ev.end),
+                  };
+                }
+                const suggestion = settings.autoName && !q.named ? suggestName(q.ml, labels) : null;
+                if (suggestion) {
+                  q = {
+                    ...q,
+                    name: suggestion.name,
+                    named: true,
+                    autoNamed: true,
+                    category: q.category ?? suggestion.category,
+                  };
+                }
+              }
+              return q;
+            });
+            const events = w.events.map((e) =>
+              e.id === eventId
+                ? {
+                    ...e,
+                    profileId: targetId,
+                    ml: {
+                      top: topClasses(result.probs, labels),
+                      sim: sim === null ? null : Math.round(sim * 1000) / 1000,
+                    },
+                    autoMoved: move ? true : e.autoMoved,
+                  }
+                : e,
+            );
+            return { ...w, profiles, events };
+          });
+        },
+
+        classifyPending: () => {
+          if (get().activeKind !== "mic") return;
+          const ws = get().workspaces.mic;
+          for (const e of ws.events) if (e.snippetId && !e.ml) queueClassification(e.id);
         },
 
         deleteProfile: (id) => {
@@ -668,11 +747,27 @@ useStore.subscribe((s) => {
 // Automation hook for e2e tests, screenshot scripts and coding agents (see AGENTS.md).
 declare global {
   interface Window {
-    spectrometer?: { store: typeof useStore; engine: () => AudioEngine | null };
+    spectrometer?: {
+      store: typeof useStore;
+      engine: () => AudioEngine | null;
+      /** Runs the sound classifier on raw samples and returns the top labels (loads the model). */
+      classify: (samples: Float32Array, sampleRate: number) => Promise<[string, number][]>;
+      /** Queues one event's clip for classification, in any workspace (the demo is skipped otherwise). */
+      classifyEvent: (eventId: string) => void;
+    };
   }
 }
 if (typeof window !== "undefined") {
-  window.spectrometer = { store: useStore, engine: () => engineRef };
+  window.spectrometer = {
+    store: useStore,
+    engine: () => engineRef,
+    classify: async (samples, sampleRate) => {
+      const m = await import("@/ml/classifier");
+      const [r, labels] = await Promise.all([m.classify(samples, sampleRate), m.loadLabels()]);
+      return topClasses(r.probs, labels, 5).map(([i, p]) => [labels[i], p]);
+    },
+    classifyEvent: queueClassification,
+  };
 }
 
 export function useWorkspace(): Workspace {

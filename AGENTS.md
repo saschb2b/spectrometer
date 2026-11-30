@@ -21,6 +21,7 @@ There is no backend. Audio never leaves the browser.
 | `npm run trace`                       | Prints the detector's timeline vs. ground truth for the synthetic demo apartment |
 | `npm run bench:isolate`               | Isolation quality (SDR) on synthetic mixtures with known parts                   |
 | `npm run isolate:file`                | Isolate a real WAV (`INPUT=… OUTDIR=…`), prints before/after levels              |
+| `npm run classify:check`              | Sound model on bench sounds (+ `INPUT=clip.wav`): labels and grouping similarity |
 | `npm run build`                       | Static export to `out/` (set `NEXT_PUBLIC_BASE_PATH=/spectrometer` for Pages)    |
 | `npm run screenshots`                 | E2E smoke test on `out/` + regenerates `docs/screenshots/*.png` (needs a build)  |
 | `npm run lint:fix` / `npm run format` | Auto-fix lint / format                                                           |
@@ -61,6 +62,12 @@ src/
     sidebar/        Now hearing, stat tiles, sources gallery, activity log + night timeline, clips
     lab/            The Lab view (#lab): library, overview (duplicates, table, sound map), source
                     detail (summary, fingerprint spread, heat map, occurrence review, compare), undo
+  ml/             Sound recognition with a small local model (see "Sound types" below)
+    melFrontend.ts  EfficientAT's log-mel preprocessing + 48 → 32 kHz resampler (pure, tested vs PyTorch)
+    classifier.ts   ONNX Runtime Web session (lazy), 10 s model input, grouping vector (`soundVector`)
+    labels.ts       AudioSet label → source name / Lab category; room and umbrella labels
+    autoLabel.ts    Per-source running means, name suggestions, "belongs elsewhere" decisions (pure)
+    queue.ts        Background queue: snippet → classify → `store.applyClassification`
   lib/            Scales, formatting, canvas helpers, isolate mask
 scripts/
   screenshots.mjs   E2E smoke test + README screenshots (drives the app via window.spectrometer)
@@ -131,6 +138,32 @@ splitting exists (`hpss`) but is off: it lost on the bench.
 When tuning: change one thing, run `npm run trace`, and compare against the printed ground truth. Then
 run `npm test`. `src/dsp/detector.test.ts` encodes the behaviour the product depends on.
 
+## Sound types (the local model)
+
+Clips are also heard by EfficientAT `mn10_as` (MobileNetV3 trained on AudioSet, 527 classes, MIT,
+Florian Schmid) running in ONNX Runtime Web (wasm, one thread: GitHub Pages cannot send COOP/COEP).
+Files: `public/models/` (19.5 MB ONNX, mel filter bank, labels; committed) and `public/ort/` (copied from
+`node_modules` by `scripts/copy-ort.mjs` before dev/build; ignored). Everything loads from the site
+under `basePath`, on first use, and runs in the browser.
+
+- **Microphone workspace only.** The demo's synthetic sounds are unlike anything the model was trained
+  on (synthetic knocks read as "Sawing 100 %" with short inputs), so the demo is never classified. For
+  testing in the demo use `window.spectrometer.classifyEvent(id)` or `.classify(samples, sr)`.
+- **10 s input.** The network saturates on short inputs (dozens of classes at 100 % below ~3 s, also
+  in PyTorch). Every clip is repeated to 10 s, like AudioSet clips (`toModelInput`).
+- **Grouping vector:** centred, normalised logits (cosine = Pearson correlation). The network's own
+  embedding is non-negative and barely separates sounds by cosine. Same sound ≈ 0.99, two hums ≈ 0.77,
+  hum vs knock ≈ 0.55.
+- **What it changes** (`applyClassification`): the event gets its top classes and similarity to its
+  source; the source keeps running means (`ml`). An unnamed source is named once the model agrees
+  (≥ 0.3 mean over ≥ 2 clips, a specific class preferred over its umbrella class), with
+  `autoNamed: true`; names typed by the user are never touched. An unverified event moves to another
+  source only when it clearly sounds like that one (≥ 0.8) and not like its own (< 0.6). Typicality
+  and "Same sound?" take the lower of fingerprint and model similarity: the model can veto (a hum is
+  not a knock) but not vouch, because it hears all hums as alike.
+- Preprocessing must match PyTorch: `src/ml/ml.test.ts` compares the mel frontend with
+  `src/ml/fixtures/mel-reference.json`. To re-export the model, see `scripts/export-efficientat.py`.
+
 Known limitation: sweeping tones (the kettle) match the static band template weakly, so they are
 recognised late or as `cluster` matches after the fact.
 
@@ -143,8 +176,8 @@ recognised late or as `cluster` matches after the fact.
 3. Automation hook: `window.spectrometer.store` (zustand store: `getState()`, `setState`, all actions) and
    `window.spectrometer.engine()` (the `AudioEngine`, e.g. `engine().history.latestTime`).
 4. For a full end-to-end check: `npm run build && npm run screenshots`. It fails if the demo does not
-   produce a baseline, five learned sources (three continuous, two short), a live recognition, and
-   recognised short events with audio.
+   produce a baseline, five learned sources (three continuous, two short), a live recognition,
+   recognised short events with audio, or if the sound model does not load and run from the export.
 
 Real microphones cannot be tested headlessly. If you change `engine.ts` mic code, say so in your summary
 so a human can test with hardware.
