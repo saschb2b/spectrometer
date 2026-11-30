@@ -73,7 +73,13 @@ export const DEMO_TIMELINE = {
   fridge: { start: 7, on: 22, period: 52, ramp: 0.6 } satisfies Cycle,
   techRoom: { start: 33, on: 15, period: 41, ramp: 1.5 } satisfies Cycle,
   kettle: { start: 62, on: 7, period: 97, ramp: 0.4 } satisfies Cycle,
+  /** Knock-knock-knock (three knocks 0.28 s apart), mostly in quiet gaps; 120 s overlaps the hums. */
+  knocks: [51, 95, 120, 140, 190],
+  /** Single low thumps (a door, a footstep through the ceiling). */
+  thumps: [54.5, 100.5, 147, 213],
 };
+
+const KNOCK_SPACING = 0.28;
 
 export class DemoScene {
   readonly sampleRate: number;
@@ -85,10 +91,13 @@ export class DemoScene {
   private readonly rumbleFilter: Biquad;
   private readonly roomLowpass: Biquad;
   private phases = new Float64Array(16);
+  /** Separate PRNG for transients so adding them leaves the rest of the scene unchanged. */
+  private readonly hitRand: () => number;
 
   constructor(sampleRate: number, seed = 7) {
     this.sampleRate = sampleRate;
     this.rand = mulberry32(seed);
+    this.hitRand = mulberry32(seed + 1);
     this.fanFilter = new Biquad(sampleRate, "bandpass", 620, 1.4);
     this.fanFilter2 = new Biquad(sampleRate, "bandpass", 620, 1.4);
     this.rumbleFilter = new Biquad(sampleRate, "bandpass", 38, 1.2);
@@ -121,6 +130,36 @@ export class DemoScene {
   private tone(slot: number, f: number): number {
     this.phases[slot] = (this.phases[slot] + (2 * Math.PI * f) / this.sampleRate) % (2 * Math.PI);
     return Math.sin(this.phases[slot]);
+  }
+
+  /** Decaying resonances: knocks (wood, 190/430/1100 Hz) and thumps (55/95 Hz). */
+  private transients(t: number): number {
+    let s = 0;
+    for (const k of DEMO_TIMELINE.knocks) {
+      if (t < k || t > k + 3 * KNOCK_SPACING + 0.3) continue;
+      for (let n = 0; n < 3; n++) {
+        const x = t - (k + n * KNOCK_SPACING);
+        if (x < 0 || x > 0.3) continue;
+        const w = 2 * Math.PI * x;
+        s +=
+          dbToAmp(-26) *
+          (Math.sin(w * 190) * Math.exp(-x / 0.045) +
+            0.6 * Math.sin(w * 430) * Math.exp(-x / 0.03) +
+            0.3 * Math.sin(w * 1100) * Math.exp(-x / 0.015) +
+            0.4 * (this.hitRand() * 2 - 1) * Math.exp(-x / 0.008));
+      }
+    }
+    for (const h of DEMO_TIMELINE.thumps) {
+      const x = t - h;
+      if (x < 0 || x > 0.8) continue;
+      const w = 2 * Math.PI * x;
+      s +=
+        dbToAmp(-22) *
+        (Math.sin(w * 55) * Math.exp(-x / 0.14) +
+          0.5 * Math.sin(w * 95) * Math.exp(-x / 0.1) +
+          0.25 * (this.hitRand() * 2 - 1) * Math.exp(-x / 0.02));
+    }
+    return s;
   }
 
   render(out: Float32Array): void {
@@ -164,6 +203,8 @@ export class DemoScene {
         const fk = 2650 + 60 * Math.sin(t * 2 * Math.PI * 5.5) + 40 * ((t % 97) - 62);
         s += ek * whistleAmp * (this.tone(9, fk) + 0.3 * this.tone(10, 2 * fk));
       }
+
+      s += this.transients(t);
 
       out[i] = s;
       this.t += dt;

@@ -83,7 +83,13 @@ try {
       const ws = st.workspaces[st.activeKind];
       const near = (p, f) => p.tonal.some((x) => Math.abs(x - f) < f * 0.012);
       for (const p of ws.profiles) {
-        if (p.named) continue;
+        if (p.named || p.occurrences === 0) continue;
+        if (p.kind === "short") {
+          if (p.freqHi > 0 && p.freqHi < 200)
+            st.updateProfile(p.id, { name: "Thump upstairs", named: true, color: "#A78BFA" });
+          else st.updateProfile(p.id, { name: "Knocking", named: true, color: "#60A5FA" });
+          continue;
+        }
         if (near(p, 1180) || near(p, 200) || near(p, 300))
           st.updateProfile(p.id, { name: "Technical room", named: true, color: "#FF5C8A" });
         else if (near(p, 49.3) || near(p, 148))
@@ -116,7 +122,7 @@ try {
     throw new Error(`Smoke test failed: ${m}`);
   };
   if (!state.baseline) fail("no baseline captured");
-  for (const n of ["Fridge", "Technical room", "Kettle"])
+  for (const n of ["Fridge", "Technical room", "Kettle", "Knocking", "Thump upstairs"])
     if (!state.profiles.includes(n)) fail(`source ${n} not learned`);
   if (!state.live.includes("Fridge")) fail("fridge not recognised on its second cycle");
 
@@ -150,6 +156,26 @@ try {
   await page.waitForTimeout(600);
   await page.screenshot({ path: join(outDir, "source.png") });
   log("source.png");
+  await page.evaluate(() => window.spectrometer.store.getState().selectProfile(null));
+
+  // Short events: the second knock sequence (95 s) and thump (100.5 s) must be recognised.
+  await waitForTime(103);
+  const shorts = await page.evaluate(() => {
+    const st = window.spectrometer.store.getState();
+    const ws = st.workspaces[st.activeKind];
+    const names = new Map(ws.profiles.map((p) => [p.id, p.name]));
+    return ws.events
+      .filter((e) => e.t0 > 90)
+      .map((e) => `${names.get(e.profileId)}:${e.via}:${e.snippetId ? "audio" : "-"}`);
+  });
+  log("short events:", JSON.stringify(shorts));
+  if (!shorts.some((e) => e.startsWith("Knocking:cluster"))) fail("knocking not recognised");
+  if (!shorts.some((e) => e.startsWith("Thump upstairs:cluster"))) fail("thump not recognised");
+  if (!shorts.some((e) => e.endsWith(":audio"))) fail("no audio snippets kept");
+  await page.getByRole("tab", { name: /Activity/ }).click();
+  await page.waitForTimeout(500);
+  await page.locator("aside").screenshot({ path: join(outDir, "activity.png") });
+  log("activity.png");
 } finally {
   await browser.close();
   server?.close();

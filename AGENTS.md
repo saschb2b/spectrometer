@@ -92,16 +92,30 @@ read `useStore.getState()` and `engine.history` inside `requestAnimationFrame`.
 
 ## The detector, briefly
 
-1. Band levels are smoothed in dB (τ 0.35 s). The reference is the baseline, or an adaptive noise floor
-   until one exists.
+1. Band levels are smoothed in dB (τ 0.35 s, plus a fast copy at τ 50 ms). The reference is the
+   baseline, or an adaptive noise floor until one exists. Bands below `minFreqHz` (30 Hz) are ignored,
+   and a band can only start or sustain an event when its A-weighted level is within 25 dB of the
+   room's A-weighted level (`AUDIBLE_RANGE_DB`). Infrasound drift in a very quiet room is therefore
+   not a "sound" (`src/dsp/quietRoom.test.ts`).
 2. **Presence (known profiles):** each frame, `score = coverage × (0.3 + 0.7·shapeCorr) × tonalFactor`.
    Hysteresis is on ≥ 0.55 for 0.8 s and off < 0.35 for 1.6 s. Several profiles can be present at
    once. Bands much louder than a profile expects are left out of its shape score, so overlapping
    sounds don't hide it.
-3. **Unknown events:** excess not explained by present profiles. When one ends (≥ `minEventSec`), its
-   signature is compared to all profiles. Similarity ≥ `matchThreshold` counts as an occurrence
-   (`via: "cluster"`); otherwise a new unnamed profile ("Unknown n") is created.
-4. Profiles slowly learn from new occurrences (`LEARN_RATE`) unless `learn` is off.
+3. **Unknown events:** excess not explained by present profiles. When one ends (≥ `minEventSec`), or
+   after 30 s if it never ends, its signature is compared to all profiles. Similarity ≥ `matchThreshold`
+   counts as an occurrence (`via: "cluster"`); otherwise a new unnamed profile ("Unknown n") is created.
+4. **Short events** (fast path, `processShort`): knocks, thumps and doors between `shortMinSec` and
+   `minEventSec`. An event must start with an onset (fast level ≥ 4 dB above the slow one), so fading
+   hums never open one. Bands where a running source is audible are hidden; short profiles
+   (`kind: "short"`) match on band signature × duration. A partly hidden burst is only labelled when
+   the match is unambiguous.
+5. Profiles slowly learn from new occurrences (`LEARN_RATE`) unless `learn` is off.
+
+**Audio snippets:** for every occurrence the engine cuts ~1.5 s before to 1 s after the event (long
+events: their last ~9 s) from its 60 s raw ring (`AudioEngine.flushSnippets`). The store keeps them in
+IndexedDB for the microphone workspace (`src/state/snippets.ts`, 12 per source, 400 in total). "Play
+isolated" re-synthesises a snippet with only the source's footprint and the baseline noise gated out
+(`src/dsp/isolateAudio.ts`, STFT masking).
 
 When tuning: change one thing, run `npm run trace`, and compare against the printed ground truth. Then
 run `npm test`. `src/dsp/detector.test.ts` encodes the behaviour the product depends on.
@@ -114,11 +128,12 @@ recognised late or as `cluster` matches after the fact.
 1. Start the dev server (`.claude/launch.json` config `dev`, or `npm run dev`).
 2. Click **Try the demo apartment**, or call `await window.spectrometer.store.getState().start("demo")`.
    The demo captures its own baseline in the first 5 s. Fridge cycles start at 7 s, the technical room at
-   33 s, the kettle at 62 s.
+   33 s, knocks at 51 s, a thump at 54.5 s, the kettle at 62 s (see `DEMO_TIMELINE`).
 3. Automation hook: `window.spectrometer.store` (zustand store: `getState()`, `setState`, all actions) and
    `window.spectrometer.engine()` (the `AudioEngine`, e.g. `engine().history.latestTime`).
 4. For a full end-to-end check: `npm run build && npm run screenshots`. It fails if the demo does not
-   produce a baseline, three learned sources, and a live recognition.
+   produce a baseline, five learned sources (three continuous, two short), a live recognition, and
+   recognised short events with audio.
 
 Real microphones cannot be tested headlessly. If you change `engine.ts` mic code, say so in your summary
 so a human can test with hardware.
@@ -127,6 +142,12 @@ so a human can test with hardware.
 
 - MUI `sx` with tokens from `src/app/theme.ts` (`tokens.*`). Dark-only UI. Monospace (`tokens.mono`)
   and tabular numbers for readouts. Always show units.
+- **Colour** (Material colour roles). Surfaces, text and controls are neutral graphite. `tokens.accent`
+  marks the one primary action in a context and selected state. Source colours identify sources and
+  appear only as their dot (`SourceDot`), fingerprint bars, spectrogram boxes and timeline marks,
+  never as card or tile fills. `live`/`warn`/`danger` mean status only (listening, recording, over
+  baseline, warnings). No gradients or tinted panels for decoration. If a colour does not guide the
+  eye to something important, group something, or encode data, leave it out.
 - Canvas drawing: size with `fitCanvas`, loop with `startLoop`. Share pointer state via `hover`
   (`src/lib/format.ts`).
 - State: add actions to `src/state/store.ts`. Components select narrow slices (`useStore((s) => s.x)`).

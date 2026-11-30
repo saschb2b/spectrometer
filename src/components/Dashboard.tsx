@@ -4,6 +4,7 @@ import { useEffect } from "react";
 import Box from "@mui/material/Box";
 import Snackbar from "@mui/material/Snackbar";
 import { HISTORY_ROWS } from "@/audio/history";
+import { gridIndexOf } from "@/dsp/logGrid";
 import { getEngineIfReady, useStore } from "@/state/store";
 import { EventLane } from "./EventLane";
 import { LevelPanel } from "./LevelPanel";
@@ -14,6 +15,38 @@ import { SpectrumPanel } from "./SpectrumPanel";
 import { StartOverlay } from "./StartOverlay";
 import { Sidebar } from "./sidebar/Sidebar";
 import { TopBar } from "./TopBar";
+
+/** Keeps the colour range fitted to the room: noise floor at the bottom, recent peaks at the top. */
+function useAutoRange() {
+  useEffect(() => {
+    const id = window.setInterval(() => {
+      const s = useStore.getState();
+      const engine = getEngineIfReady();
+      if (!s.settings.autoRange || !s.stream || !engine || engine.history.count < 50) return;
+      const h = engine.history;
+      const fMax = s.stream.sampleRate / 2;
+      const j0 = Math.max(0, Math.ceil(gridIndexOf(s.settings.freqMin, fMax)));
+      const j1 = Math.min(h.cols - 1, Math.floor(gridIndexOf(Math.min(20000, fMax * 0.9), fMax)));
+      const rows = Math.min(h.count, Math.round(30 / h.rowSec));
+      const values: number[] = [];
+      for (let k = 0; k < rows; k += 4) {
+        const row = h.row((h.latestIndex - k + h.rows) % h.rows);
+        for (let j = j0; j <= j1; j += 8) if (row[j] > -199) values.push(row[j]);
+      }
+      if (values.length < 200) return;
+      values.sort((a, b) => a - b);
+      const q = (p: number) => values[Math.floor(p * (values.length - 1))];
+      const lo = Math.floor((q(0.3) - 4) / 5) * 5;
+      const hi = Math.max(lo + 45, Math.ceil((q(0.999) + 6) / 5) * 5);
+      if (Math.abs(lo - s.settings.dbMin) >= 5 || Math.abs(hi - s.settings.dbMax) >= 5) {
+        s.setSettings({ dbMin: lo, dbMax: hi });
+      }
+    }, 2000);
+    return () => {
+      window.clearInterval(id);
+    };
+  }, []);
+}
 
 function useShortcuts() {
   useEffect(() => {
@@ -74,6 +107,7 @@ export function Dashboard() {
   const error = useStore((s) => s.error);
   const running = status === "running";
   useShortcuts();
+  useAutoRange();
 
   return (
     <Box

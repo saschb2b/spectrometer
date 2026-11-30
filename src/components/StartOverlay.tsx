@@ -30,7 +30,7 @@ export function StartOverlay() {
         display: "grid",
         placeItems: "center",
         p: 2,
-        background: "radial-gradient(ellipse at 50% 40%, rgba(139,124,255,0.10), rgba(8,11,16,0.72) 70%)",
+        bgcolor: "rgba(8,11,16,0.72)",
         backdropFilter: "blur(2px)",
       }}
     >
@@ -88,7 +88,7 @@ export function StartOverlay() {
         <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", sm: "repeat(3, 1fr)" }, gap: 1.5 }}>
           {STEPS.map(([title, text], i) => (
             <Box key={title}>
-              <Typography sx={{ fontSize: 12, fontWeight: 700, color: tokens.accent, mb: 0.25 }}>
+              <Typography sx={{ fontSize: 12, fontWeight: 700, color: "text.primary", mb: 0.25 }}>
                 {i + 1}. {title}
               </Typography>
               <Typography

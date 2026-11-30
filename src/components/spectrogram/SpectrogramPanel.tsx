@@ -26,6 +26,7 @@ import { freqTicks, freqToPos, posToFreq, scaleIndex } from "@/lib/scales";
 import { getEngineIfReady, useStore } from "@/state/store";
 import type { FreqScale, SoundProfile } from "@/state/types";
 import { Kbd, Panel } from "../Panel";
+import { SourceDot } from "../SourceDot";
 import { DELTA_RANGE, SpectrogramGL } from "./SpectrogramGL";
 import { GUTTER_BOTTOM, GUTTER_LEFT, viewWindow } from "./view";
 
@@ -213,7 +214,13 @@ export function SpectrogramPanel() {
           const p = d.profileId ? byId.get(d.profileId) : undefined;
           if (d.freqHi <= 0) continue;
           const guess = d.guess && d.guess.score >= 0.6 ? byId.get(d.guess.profileId) : undefined;
-          const label = p ? p.name : guess ? `Possibly ${guess.name}` : "Unidentified";
+          const label = p
+            ? p.name
+            : guess
+              ? `Possibly ${guess.name}`
+              : d.kind === "short"
+                ? "Short sound"
+                : "Unidentified";
           const b = box(
             ctx,
             xOf(d.t0),
@@ -372,16 +379,12 @@ export function SpectrogramPanel() {
           {isolated ? (
             <Chip
               size="small"
+              icon={<SourceDot color={isolated.color} />}
               label={`Isolating ${isolated.name}`}
               onDelete={() => {
                 setIsolate(null);
               }}
-              sx={{
-                bgcolor: hexAlpha(isolated.color, 0.2),
-                color: isolated.color,
-                border: `1px solid ${hexAlpha(isolated.color, 0.5)}`,
-                "& .MuiChip-deleteIcon": { color: isolated.color },
-              }}
+              sx={{ bgcolor: tokens.surfaceHover, "& .MuiChip-icon": { ml: 1 } }}
             />
           ) : null}
         </Box>
@@ -698,9 +701,11 @@ function box(
   const alpha = o.dim ? 0.35 : 1;
   ctx.save();
   ctx.globalAlpha = alpha;
-  ctx.fillStyle = hexAlpha(color, o.highlight ? 0.16 : 0.06);
-  ctx.fillRect(bx0, by0, w, h);
-  ctx.strokeStyle = hexAlpha(color, 0.35);
+  if (o.highlight) {
+    ctx.fillStyle = "rgba(255,255,255,0.06)";
+    ctx.fillRect(bx0, by0, w, h);
+  }
+  ctx.strokeStyle = hexAlpha(color, 0.3);
   ctx.lineWidth = 1;
   if (o.dashed) ctx.setLineDash([4, 4]);
   ctx.strokeRect(bx0 + 0.5, by0 + 0.5, w - 1, h - 1);
@@ -708,7 +713,7 @@ function box(
   // Corner brackets.
   const c = Math.min(14, w / 3, h / 3);
   ctx.strokeStyle = color;
-  ctx.lineWidth = o.highlight ? 3 : 2;
+  ctx.lineWidth = o.highlight ? 2.5 : 1.5;
   ctx.beginPath();
   for (const [cx, cy, dx, dy] of [
     [bx0, by0, 1, 1],
@@ -721,33 +726,35 @@ function box(
     ctx.lineTo(cx, cy + dy * c);
   }
   ctx.stroke();
-  // Label tag.
+  // Label tag: neutral surface, the source colour only as its dot.
   ctx.font = `600 11px var(--font-sans), system-ui`;
-  const text = o.conf !== null ? `${o.label}  ${Math.round(o.conf * 100)}%` : o.label;
-  const tw = ctx.measureText(text).width + (o.liveDot ? 22 : 12);
-  const ty = Math.max(by0 - 19, 2);
+  const conf = o.conf !== null ? `${Math.round(o.conf * 100)}%` : "";
+  const nameW = ctx.measureText(o.label).width;
+  ctx.font = `500 10.5px ${tokens.mono}`;
+  const confW = conf ? ctx.measureText(conf).width + 6 : 0;
+  const tw = nameW + confW + 24;
+  const ty = Math.max(by0 - 20, 2);
   const lx = Math.max(bounds.x + 2, Math.min(bx0, bounds.x + bounds.w - tw - 2));
-  ctx.fillStyle = o.dashed ? "rgba(20,26,36,0.92)" : color;
+  ctx.fillStyle = "rgba(11,15,21,0.86)";
   roundRect(ctx, lx, ty, tw, 17, 4);
   ctx.fill();
-  if (o.dashed) {
-    ctx.strokeStyle = "rgba(255,255,255,0.5)";
-    ctx.lineWidth = 1;
-    ctx.stroke();
-  }
-  ctx.fillStyle = o.dashed ? "#fff" : "#0B0F15";
+  ctx.strokeStyle = "rgba(148,163,184,0.22)";
+  ctx.lineWidth = 1;
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(lx + 9, ty + 8.5, 3, 0, Math.PI * 2);
+  ctx.fillStyle = o.dashed ? tokens.textDim : color;
+  ctx.fill();
   ctx.textBaseline = "middle";
   ctx.textAlign = "left";
-  let tx = lx + 6;
-  if (o.liveDot) {
-    ctx.beginPath();
-    ctx.arc(tx + 3, ty + 8.5, 3, 0, Math.PI * 2);
-    ctx.fillStyle = o.dashed ? "#FF4D6D" : "#0B0F15";
-    ctx.fill();
-    tx += 10;
-    ctx.fillStyle = o.dashed ? "#fff" : "#0B0F15";
+  ctx.font = `600 11px var(--font-sans), system-ui`;
+  ctx.fillStyle = tokens.text;
+  ctx.fillText(o.label, lx + 17, ty + 9);
+  if (conf) {
+    ctx.font = `500 10.5px ${tokens.mono}`;
+    ctx.fillStyle = tokens.textDim;
+    ctx.fillText(conf, lx + 17 + nameW + 6, ty + 9);
   }
-  ctx.fillText(text, tx, ty + 9);
   ctx.restore();
   return { x0: bx0, x1: bx1, y0: by0, y1: by1 };
 }

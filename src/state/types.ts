@@ -1,7 +1,7 @@
 import type { Baseline } from "@/dsp/baseline";
 import type { CalibrationData } from "@/dsp/calibration";
 import type { ColormapName } from "@/dsp/colormaps";
-import type { DetectorSettings } from "@/dsp/detector";
+import type { DetectorSettings, ProfileKind } from "@/dsp/detector";
 import type { Weighting } from "@/dsp/units";
 
 export type FreqScale = "log" | "linear" | "mel";
@@ -15,6 +15,10 @@ export interface SoundProfile {
   signature: number[];
   tonal: number[];
   learn: boolean;
+  /** "short" = knocks, thumps, doors; "sustained" = hums and appliances. */
+  kind: ProfileKind;
+  /** Typical event length of a short source (s). */
+  durationSec?: number;
   /** Still detected, but not highlighted or counted as a disturbance. */
   muted: boolean;
   createdAt: number;
@@ -43,6 +47,8 @@ export interface SoundEvent {
   freqHi: number;
   tonal: number[];
   via: "presence" | "cluster" | "new";
+  /** Audio around the event (see src/state/snippets.ts), if it was kept. */
+  snippetId?: string;
 }
 
 export interface Clip {
@@ -82,4 +88,6 @@ export interface Settings {
   trimDb: number;
   baselineSec: number;
   deviceId: string | null;
+  /** Fit the colour range to the noise floor and loudest sounds automatically. */
+  autoRange: boolean;
 }

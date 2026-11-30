@@ -41,7 +41,26 @@ export interface EngineHandlers {
   onOutputs?: (outputs: DetectorOutput[], stream: StreamInfo) => void;
   onBaseline?: (baseline: Baseline, stream: StreamInfo) => void;
   onEnded?: (reason: string) => void;
+  /** Audio around a detected event, delivered once its post-roll has been recorded. */
+  onSnippet?: (event: { sessionId: string; t0: number }, snippet: Snippet) => void;
 }
+
+export interface Snippet {
+  sampleRate: number;
+  samples: Float32Array;
+  start: number;
+}
+
+interface PendingSnippet {
+  sessionId: string;
+  t0: number;
+  from: number;
+  to: number;
+}
+
+const SNIPPET_PRE_SEC = 1.5;
+const SNIPPET_POST_SEC = 1;
+const SNIPPET_MAX_SEC = 10;
 
 export interface EngineConfig {
   fftSize: number;
@@ -96,6 +115,8 @@ export class AudioEngine {
   private raw = new Float32Array(1);
   private rawWrite = 0;
   private rawCount = 0;
+  private ingested = 0;
+  private pendingSnippets: PendingSnippet[] = [];
   private recording: Float32Array[] | null = null;
   private recordingSamples = 0;
   private lastTick = 0;
@@ -280,6 +301,8 @@ export class AudioEngine {
     this.raw = new Float32Array(partial.sampleRate * RAW_SECONDS);
     this.rawWrite = 0;
     this.rawCount = 0;
+    this.ingested = 0;
+    this.pendingSnippets = [];
     this.history.reset(pipeline.hop / partial.sampleRate);
     return this.stream;
   }
@@ -319,6 +342,11 @@ export class AudioEngine {
   // ── Processing ─────────────────────────────────────────────────────────────
 
   private ingest(chunk: Float32Array): void {
+    this.ingestChunk(chunk);
+    this.flushSnippets();
+  }
+
+  private ingestChunk(chunk: Float32Array): void {
     const pipeline = this.pipeline;
     const stream = this.stream;
     if (!pipeline || !stream) return;
@@ -329,6 +357,7 @@ export class AudioEngine {
       this.rawWrite = (this.rawWrite + 1) % raw.length;
     }
     this.rawCount = Math.min(raw.length, this.rawCount + chunk.length);
+    this.ingested += chunk.length;
     if (this.recording) {
       this.recording.push(Float32Array.from(chunk));
       this.recordingSamples += chunk.length;
@@ -343,7 +372,10 @@ export class AudioEngine {
       this.lastLevel = { A: pf.level.A + offset, C: pf.level.C + offset, Z: pf.level.Z + offset };
       this.history.push(this.displayRow, pf.frame.time, this.lastLevel[w]);
 
-      if (pf.outputs.length > 0) this.handlers.onOutputs?.(pf.outputs, stream);
+      if (pf.outputs.length > 0) {
+        this.handlers.onOutputs?.(pf.outputs, stream);
+        for (const o of pf.outputs) if (o.type === "occurrence") this.scheduleSnippet(stream, o.occurrence);
+      }
       if (pf.baselineDone) {
         this.baseline = pf.baselineDone;
         this.updateDisplayCalibration();
@@ -356,6 +388,36 @@ export class AudioEngine {
         this.emitTick(pf.frame.time, pf.tonal, pf.baselineProgress);
       }
     });
+  }
+
+  /** Short events: the whole event plus pre/post-roll. Long ones: their last ~9 s. */
+  private scheduleSnippet(stream: StreamInfo, oc: { t0: number; t1: number }): void {
+    const to = oc.t1 + SNIPPET_POST_SEC;
+    const from = Math.max(oc.t0 - SNIPPET_PRE_SEC, to - SNIPPET_MAX_SEC);
+    this.pendingSnippets.push({ sessionId: stream.sessionId, t0: oc.t0, from, to });
+  }
+
+  private flushSnippets(): void {
+    const stream = this.stream;
+    if (!stream || this.pendingSnippets.length === 0) return;
+    const sr = stream.sampleRate;
+    const now = this.ingested / sr;
+    const ready = this.pendingSnippets.filter((p) => p.to <= now);
+    if (ready.length === 0) return;
+    this.pendingSnippets = this.pendingSnippets.filter((p) => p.to > now);
+    const raw = this.raw;
+    const oldest = this.ingested - this.rawCount;
+    for (const p of ready) {
+      const a = Math.max(oldest, Math.round(p.from * sr));
+      const b = Math.min(this.ingested, Math.round(p.to * sr));
+      if (b - a < sr * 0.1) continue;
+      const samples = new Float32Array(b - a);
+      for (let i = 0; i < samples.length; i++) samples[i] = raw[(a + i) % raw.length];
+      this.handlers.onSnippet?.(
+        { sessionId: p.sessionId, t0: p.t0 },
+        { sampleRate: sr, samples, start: a / sr },
+      );
+    }
   }
 
   private emitTick(time: number, tonal: readonly TonalPeak[], baselineProgress: number | null): void {

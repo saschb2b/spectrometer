@@ -12,6 +12,31 @@ import { NowHearing } from "./NowHearing";
 import { SourcesList } from "./SourcesList";
 import { StatTiles } from "./StatTiles";
 
+function TabLabel({ label, count }: { label: string; count?: number }) {
+  return (
+    <Box component="span" sx={{ display: "inline-flex", alignItems: "center", gap: 0.75 }}>
+      {label}
+      {count ? (
+        <Box
+          component="span"
+          sx={{
+            fontFamily: tokens.mono,
+            fontSize: 10.5,
+            lineHeight: "16px",
+            minWidth: 16,
+            px: 0.5,
+            borderRadius: 8,
+            bgcolor: tokens.surfaceHover,
+            color: "text.secondary",
+          }}
+        >
+          {count}
+        </Box>
+      ) : null}
+    </Box>
+  );
+}
+
 export function Sidebar() {
   const [tab, setTab] = useState<"sources" | "activity" | "clips">("sources");
   const ws = useWorkspace();
@@ -31,15 +56,7 @@ export function Sidebar() {
         overflow: "hidden",
       }}
     >
-      <Box
-        sx={{
-          p: 1.5,
-          display: "flex",
-          flexDirection: "column",
-          gap: 1.5,
-          borderBottom: `1px solid ${tokens.border}`,
-        }}
-      >
+      <Box sx={{ px: 2, pt: 1.5, pb: 1.5, borderBottom: `1px solid ${tokens.border}` }}>
         <NowHearing />
         <StatTiles />
       </Box>
@@ -51,9 +68,9 @@ export function Sidebar() {
         variant="fullWidth"
         sx={{ borderBottom: `1px solid ${tokens.border}`, flexShrink: 0 }}
       >
-        <Tab value="sources" label={unnamed > 0 ? `Sources · ${unnamed} new` : "Sources"} />
-        <Tab value="activity" label="Activity" />
-        <Tab value="clips" label={clips > 0 ? `Clips · ${clips}` : "Clips"} />
+        <Tab value="sources" label={<TabLabel label="Sources" count={unnamed} />} />
+        <Tab value="activity" label={<TabLabel label="Activity" />} />
+        <Tab value="clips" label={<TabLabel label="Clips" count={clips} />} />
       </Tabs>
       <Box sx={{ flex: 1, overflowY: "auto", minHeight: 0 }}>
         {tab === "sources" ? <SourcesList /> : tab === "activity" ? <ActivityList /> : <ClipsList />}

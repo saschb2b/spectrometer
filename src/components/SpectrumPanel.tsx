@@ -136,9 +136,8 @@ export function SpectrumPanel() {
       if (base) {
         // Excess fill between baseline and live.
         const grad = ctx.createLinearGradient(0, r.y, 0, r.y + r.h);
-        grad.addColorStop(0, "rgba(255,92,138,0.55)");
-        grad.addColorStop(0.6, "rgba(139,124,255,0.35)");
-        grad.addColorStop(1, "rgba(139,124,255,0.1)");
+        grad.addColorStop(0, "rgba(139,124,255,0.5)");
+        grad.addColorStop(1, "rgba(139,124,255,0.12)");
         ctx.fillStyle = grad;
         ctx.beginPath();
         for (let i = 0; i < pts; i++) {
@@ -168,8 +167,8 @@ export function SpectrumPanel() {
         ctx.setLineDash([]);
       } else {
         const grad = ctx.createLinearGradient(0, r.y, 0, r.y + r.h);
-        grad.addColorStop(0, "rgba(139,124,255,0.35)");
-        grad.addColorStop(1, "rgba(139,124,255,0.0)");
+        grad.addColorStop(0, "rgba(148,163,184,0.22)");
+        grad.addColorStop(1, "rgba(148,163,184,0.0)");
         ctx.fillStyle = grad;
         ctx.beginPath();
         ctx.moveTo(r.x, r.y + r.h);
@@ -185,7 +184,7 @@ export function SpectrumPanel() {
       // Peak hold.
       const ph = peakHold.current;
       if (ph && !reviewing) {
-        ctx.strokeStyle = "rgba(245,184,65,0.45)";
+        ctx.strokeStyle = "rgba(230,234,242,0.28)";
         ctx.lineWidth = 1;
         ctx.beginPath();
         for (let i = 0; i < pts; i++) {
@@ -219,13 +218,8 @@ export function SpectrumPanel() {
           const x = xOf(p.freq);
           const j = Math.round(gridIndexOf(p.freq, fMax));
           const y = yOf(Math.max(row[j] ?? p.db, p.db));
-          ctx.fillStyle = tokens.warn;
-          ctx.beginPath();
-          ctx.moveTo(x, y - 3);
-          ctx.lineTo(x - 4, y - 10);
-          ctx.lineTo(x + 4, y - 10);
-          ctx.closePath();
-          ctx.fill();
+          ctx.fillStyle = tokens.textDim;
+          ctx.fillRect(Math.round(x), y - 9, 1, 5);
           ctx.fillText(
             formatHzShort(p.freq < 1000 ? Math.round(p.freq * 10) / 10 : p.freq),
             x,
@@ -304,9 +298,9 @@ export function SpectrumPanel() {
       actions={
         <Box sx={{ display: "flex", gap: 1.5, alignItems: "center" }}>
           <Legend color="#E6EAF2" label="Live" />
-          <Legend color="rgba(245,184,65,0.8)" label="Peak hold" />
+          <Legend color="rgba(230,234,242,0.35)" label="Peak hold" />
           {hasBaseline ? <Legend color="rgba(203,213,225,0.7)" label="Baseline" dashed /> : null}
-          {hasBaseline ? <Legend color="#FF5C8A" label="Above baseline" fill /> : null}
+          {hasBaseline ? <Legend color={tokens.accent} label="Above baseline" fill /> : null}
           <Button
             size="small"
             color="inherit"

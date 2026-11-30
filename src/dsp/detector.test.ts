@@ -57,7 +57,7 @@ describe("SoundDetector on the demo apartment", () => {
 
   it("keeps the technical room hum separate from the fridge", () => {
     const h = DEMO_TIMELINE.techRoom;
-    const fridgeId = occurrences.find((o) => o.via === "new")!.profileId;
+    const fridgeId = occurrences.find((o) => o.via === "new" && overlaps(o, 7, 29))!.profileId;
     const hum = occurrences.filter((o) => overlaps(o, h.start, h.start + h.on));
     expect(hum.length).toBeGreaterThan(0);
     expect(hum.some((o) => o.profileId !== fridgeId)).toBe(true);
@@ -95,7 +95,42 @@ describe("SoundDetector on the demo apartment", () => {
     }
   });
 
-  it("does not explode into many clusters", () => {
-    expect(profiles).toHaveLength(3);
+  it("clusters knock sequences into one short source and never mislabels a masked one", () => {
+    const shortIds = new Set(profiles.filter((p) => p.kind === "short").map((p) => p.id));
+    const hits = DEMO_TIMELINE.knocks.map((k) =>
+      occurrences.find((o) => shortIds.has(o.profileId) && overlaps(o, k, k + 1)),
+    );
+    const id = hits[0]!.profileId;
+    expect(hits[0]!.t1 - hits[0]!.t0).toBeLessThan(2);
+    DEMO_TIMELINE.knocks.forEach((k, i) => {
+      const quiet = k !== 120; // 120 s: both hums run; the knock may go unrecognised, but not mislabelled
+      if (quiet) expect(hits[i], `knock at ${k}s`).toBeDefined();
+      if (hits[i]) expect(hits[i].profileId, `knock at ${k}s`).toBe(id);
+    });
+  });
+
+  it("keeps thumps apart from knocks", () => {
+    const knockId = occurrences.find((o) =>
+      overlaps(o, DEMO_TIMELINE.knocks[0], DEMO_TIMELINE.knocks[0] + 1),
+    )!.profileId;
+    const hits = DEMO_TIMELINE.thumps.map((t) => occurrences.find((o) => overlaps(o, t, t + 0.6)));
+    hits.forEach((h, i) => expect(h, `thump at ${DEMO_TIMELINE.thumps[i]}s`).toBeDefined());
+    const id = hits[0]!.profileId;
+    expect(id).not.toBe(knockId);
+    hits.forEach((h) => expect(h!.profileId).toBe(id));
+  });
+
+  it("does not report the onset of a hum as a short event", () => {
+    const shortIds = new Set(profiles.filter((p) => p.kind === "short").map((p) => p.id));
+    const transients = [...DEMO_TIMELINE.knocks, ...DEMO_TIMELINE.thumps];
+    const stray = occurrences.filter(
+      (o) => shortIds.has(o.profileId) && !transients.some((t) => o.t0 < t + 1.2 && o.t1 > t),
+    );
+    expect(stray).toEqual([]);
+  });
+
+  it("learns exactly three hums and two short sounds", () => {
+    expect(profiles.filter((p) => (p.kind ?? "sustained") === "sustained")).toHaveLength(3);
+    expect(profiles.filter((p) => p.kind === "short")).toHaveLength(2);
   });
 });

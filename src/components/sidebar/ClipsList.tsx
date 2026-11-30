@@ -105,7 +105,7 @@ export function ClipsList() {
             onClick={() => {
               play(c);
             }}
-            sx={{ bgcolor: "rgba(139,124,255,0.15)" }}
+            sx={{ bgcolor: tokens.surfaceHover }}
           >
             {playing === c.id ? (
               <PauseRoundedIcon fontSize="small" />

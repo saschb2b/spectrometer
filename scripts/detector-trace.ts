@@ -26,7 +26,9 @@ it("detector trace", () => {
       for (const o of pf.outputs) {
         if (o.type === "new-profile") {
           names.set(o.profile.id, `#${names.size + 1}`);
-          lines.push(`  NEW ${names.get(o.profile.id)} tonal=[${o.profile.tonal.join(", ")}]`);
+          lines.push(
+            `  NEW ${names.get(o.profile.id)} ${o.profile.kind ?? "sustained"} tonal=[${o.profile.tonal.join(", ")}]`,
+          );
         } else if (o.type === "occurrence") {
           const x = o.occurrence;
           lines.push(
@@ -51,6 +53,8 @@ it("detector trace", () => {
       cycles(t.fridge, "fridge"),
       cycles(t.techRoom, "technical room"),
       cycles(t.kettle, "kettle"),
+      `  knocks          ${t.knocks.join("  ")}`,
+      `  thumps          ${t.thumps.join("  ")}`,
       `Detector output:`,
       ...lines,
       `${seconds}s of audio in ${ms.toFixed(0)} ms (${((seconds * 1000) / ms).toFixed(0)}× real time)`,

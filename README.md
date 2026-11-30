@@ -16,9 +16,13 @@ have no mic at hand)
 - **Baseline.** Capture the quiet room once. Everything else is shown as a difference to it: a
   "+x dB(A) over baseline" readout, the baseline as a ghost trace on the spectrum, and a Δ view in which
   silence turns black.
-- **Detect, cluster, label.** Sounds that stand out for a few seconds become sources, each with a
-  fingerprint (excess per 1/12 octave plus tonal components such as 49 Hz, 98 Hz, …). Name a source once
-  and later occurrences are recognised live, even when several sources overlap.
+- **Detect, cluster, label.** Hums that stand out for a few seconds and short sounds (knocks, thumps, a
+  door) become sources, each with a fingerprint: excess per 1/12 octave, plus tonal components such as
+  49 Hz and 98 Hz for hums, or duration for short sounds. Name a source once and later occurrences are
+  recognised live, even when several sources overlap.
+- **Listen back.** Every detection keeps a few seconds of audio. Play it as recorded, or isolated (only
+  that source's frequencies, with the room's normal noise removed), before you name it or the next
+  morning. A night timeline shows what happened hour by hour.
 - **Isolate.** Fade everything outside one source's frequency footprint to see only that sound.
 - **Record and review.** Live and review are one timeline (scroll back, Space to return). Record a time
   frame or save the last 10/30/60 s as a 32-bit float WAV.
@@ -27,10 +31,12 @@ have no mic at hand)
 | ----------------------------------------------------------- | ------------------------------------------------ |
 | ![Delta baseline view](docs/screenshots/delta-baseline.png) | ![Isolated source](docs/screenshots/isolate.png) |
 
-![Naming a source](docs/screenshots/source.png)
+| Name a source after listening to it             | The night at a glance, every event replayable       |
+| ----------------------------------------------- | --------------------------------------------------- |
+| ![Naming a source](docs/screenshots/source.png) | ![Activity timeline](docs/screenshots/activity.png) |
 
 Audio is processed locally and never leaves the browser. Sources, events and the baseline are stored in
-`localStorage`; export/import them as JSON in the settings.
+`localStorage`, and event audio in IndexedDB. Export/import sources as JSON in the settings.
 
 ## Using a UMIK-1
 
@@ -39,7 +45,8 @@ Audio is processed locally and never leaves the browser. Sources, events and the
 2. Click **Start microphone**. A UMIK-1 is selected automatically.
 3. Drop your calibration file (`7xxxxxx.txt`) on the start screen or in the settings. Use the level trim
    to match a 94 dB calibrator if you have one.
-4. Press **B** in a quiet moment to capture the baseline, then let it listen.
+4. Press **B** in a quiet moment to capture the baseline, then let it listen. For a whole night, keep the
+   tab open and the computer plugged in; the app keeps the screen awake while it listens.
 
 Keyboard: `Space` live/review · `B` baseline · `R` record · `D` Δ view · `F` boxes · `H` mains guides ·
 `1–4` time span · `S` settings.

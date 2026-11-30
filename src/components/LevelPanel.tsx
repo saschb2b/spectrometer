@@ -25,7 +25,7 @@ export function LevelPanel() {
   const meterMax = calibrated ? 100 : -10;
   const frac = level !== undefined ? Math.max(0, Math.min(1, (level - meterMin) / (meterMax - meterMin))) : 0;
   const deltaColor =
-    delta === null ? tokens.textDim : delta > 10 ? tokens.danger : delta > 3 ? tokens.warn : tokens.live;
+    delta === null ? tokens.textDim : delta > 10 ? tokens.danger : delta > 3 ? tokens.warn : tokens.text;
   const verdict =
     delta === null
       ? null
@@ -100,7 +100,7 @@ export function LevelPanel() {
               left: 0,
               width: `${frac * 100}%`,
               borderRadius: 3,
-              background: "linear-gradient(90deg, #2DD4BF, #8B7CFF 60%, #FF5C8A)",
+              bgcolor: "text.secondary",
               transition: "width 120ms linear",
             }}
           />

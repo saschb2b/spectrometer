@@ -1,5 +1,6 @@
 import { BAND_CENTERS, BAND_COUNT, bandIndexForFreq } from "./bands";
 import { type TonalPeak, tonalMatch } from "./tonal";
+import { weightingDb } from "./units";
 
 /**
  * Sound-source detector ("face recognition for sounds").
@@ -13,6 +14,9 @@ import { type TonalPeak, tonalMatch } from "./tonal";
  *  2. Excess not explained by a present profile is tracked as an *unknown* event. When it ends
  *     (and lasted long enough) its signature is compared with all profiles: a close match counts
  *     as another occurrence of that profile, otherwise a new unnamed cluster is created.
+ *  3. A fast path (τ 50 ms) catches *short* events — knocks, thumps, a door — between
+ *     `shortMinSec` and `minEventSec`. They are clustered the same way into "short" profiles,
+ *     using the band signature plus the event duration.
  *
  * Signatures are vectors of mean excess dB per band (values < SIG_MIN_DB zeroed) plus a list of
  * persistent tonal peak frequencies.
@@ -24,7 +28,13 @@ export interface DetectorProfile {
   tonal: number[];
   /** Learn (slowly adapt the signature) from new occurrences. */
   learn: boolean;
+  /** "short" = transient sounds (knocks, thumps); default "sustained" (hums, appliances). */
+  kind?: ProfileKind;
+  /** Typical duration of a short profile's events (s). */
+  durationSec?: number;
 }
+
+export type ProfileKind = "sustained" | "short";
 
 export interface DetectorSettings {
   /** Minimum excess over reference for a band to count as active (dB). */
@@ -33,12 +43,21 @@ export interface DetectorSettings {
   minEventSec: number;
   /** Similarity needed to assign an unknown event to an existing profile (0…1). */
   matchThreshold: number;
+  /** Detect short events (knocks, thumps) with the fast path. */
+  shortEvents: boolean;
+  /** Shortest short event that is kept (s). */
+  shortMinSec: number;
+  /** Bands below this frequency are ignored (infrasound drift is not a "sound"). */
+  minFreqHz: number;
 }
 
 export const DEFAULT_DETECTOR_SETTINGS: DetectorSettings = {
   thresholdDb: 6,
   minEventSec: 3,
   matchThreshold: 0.72,
+  shortEvents: true,
+  shortMinSec: 0.15,
+  minFreqHz: 30,
 };
 
 export interface DetectorReference {
@@ -59,6 +78,7 @@ export interface LiveDetection {
   tonal: number[];
   /** Best guess for unknown detections. */
   guess: { profileId: string; score: number } | null;
+  kind: ProfileKind;
 }
 
 export interface Occurrence {
@@ -78,7 +98,13 @@ export interface Occurrence {
 export type DetectorOutput =
   | { type: "occurrence"; occurrence: Occurrence }
   | { type: "new-profile"; profile: DetectorProfile }
-  | { type: "profile-learned"; id: string; signature: number[]; tonal: number[] };
+  | {
+      type: "profile-learned";
+      id: string;
+      signature: number[];
+      tonal: number[];
+      durationSec?: number;
+    };
 
 export const SIG_MIN_DB = 3;
 const SMOOTH_TAU = 0.35;
@@ -92,6 +118,23 @@ const UNKNOWN_ON_SEC = 1.0;
 const UNKNOWN_RELEASE_SEC = 2.0;
 const LEARN_RATE = 0.12;
 const EXPLAIN_MARGIN_DB = 8;
+const FAST_TAU = 0.05;
+/** An unknown sound still going after this long is a new continuous source: close and learn it. */
+const UNKNOWN_MAX_SEC = 30;
+
+/** A-weighting per band: used to judge whether a band can matter to the ear at all. */
+const A_WEIGHT_DB: readonly number[] = BAND_CENTERS.map((f) => weightingDb(f, "A"));
+/**
+ * A band only counts when its A-weighted level is within this many dB of the room's overall
+ * A-weighted level. Rises far below that (e.g. infrasound drift in a very quiet room) are inaudible.
+ */
+const AUDIBLE_RANGE_DB = 25;
+const SHORT_RELEASE_SEC = 0.3;
+const SHORT_CLAIM_MARGIN_DB = 12;
+/** A short event must start with a jump of the fast level over the slow one (dB). */
+const SHORT_ONSET_DB = 4;
+/** Short events are compared more strictly: broadband bursts look alike in a coarse band view. */
+const SHORT_MATCH_BONUS = 0.08;
 
 interface Accumulator {
   sum: Float64Array;
@@ -203,6 +246,37 @@ interface PresenceState {
   acc: Accumulator;
 }
 
+interface ShortState {
+  open: boolean;
+  t0: number;
+  lastActive: number;
+  acc: Accumulator;
+  claimed: Uint8Array;
+  /** Bands hidden by present sustained sources at some point during the event. */
+  masked: Uint8Array;
+  /** Bands where a running source was audible when the event began (before the burst could
+   *  raise the slow levels itself). */
+  sounding: Uint8Array;
+}
+
+function newShort(t: number): ShortState {
+  return {
+    open: false,
+    t0: t,
+    lastActive: t,
+    acc: newAccumulator(),
+    claimed: new Uint8Array(BAND_COUNT),
+    masked: new Uint8Array(BAND_COUNT),
+    sounding: new Uint8Array(BAND_COUNT),
+  };
+}
+
+/** Penalty for comparing short events of different length (1 = same duration). */
+function durationFactor(a: number, b: number): number {
+  if (!(a > 0) || !(b > 0)) return 1;
+  return Math.pow(Math.min(a, b) / Math.max(a, b), 0.25);
+}
+
 interface UnknownState {
   open: boolean;
   activeAccum: number;
@@ -222,11 +296,19 @@ export class SoundDetector {
   private profiles: DetectorProfile[] = [];
   private reference: DetectorReference | null = null;
   private readonly smoothed = new Float64Array(BAND_COUNT);
+  private readonly fast = new Float64Array(BAND_COUNT);
+  private readonly fastExcess = new Float64Array(BAND_COUNT);
+  private short: ShortState = newShort(0);
   private readonly floor = new Float64Array(BAND_COUNT);
   private readonly excess = new Float64Array(BAND_COUNT);
   private readonly explained = new Uint8Array(BAND_COUNT);
+  /** Bands loud enough (A-weighted, relative to the room) to start or sustain an event. */
+  private readonly audible = new Uint8Array(BAND_COUNT);
+  private readonly fastAudible = new Uint8Array(BAND_COUNT);
   /** Bands carrying a large share (≥ 25 % of max) of a present profile's energy. */
   private readonly strong = new Uint8Array(BAND_COUNT);
+  /** Highest excess any present profile expects per band (dB). */
+  private readonly expected = new Float64Array(BAND_COUNT);
   private initialized = false;
   private startTime = 0;
   private lastTime = 0;
@@ -275,6 +357,7 @@ export class SoundDetector {
         freqHi: fr[1],
         tonal: persistentTonal(st.acc),
         guess: null,
+        kind: "sustained",
       });
     }
     const u = this.unknown;
@@ -291,6 +374,26 @@ export class SoundDetector {
         freqHi: fr[1],
         tonal: persistentTonal(u.acc),
         guess: u.guess,
+        kind: "sustained",
+      });
+    }
+    const sh = this.short;
+    // Only while it can still become a short event; longer activity belongs to the sustained path.
+    if (sh.open && sh.acc.frames >= 2 && sh.lastActive - sh.t0 < this.settings.minEventSec) {
+      const { signature } = finishSignature(sh.acc);
+      const fr = signatureRange(signature, this.settings.thresholdDb);
+      out.push({
+        key: `s:${Math.round(sh.t0 * 1000)}`,
+        profileId: null,
+        t0: sh.t0,
+        tLast: sh.lastActive,
+        confidence: 0,
+        peakExcessDb: sh.acc.peak,
+        freqLo: fr[0],
+        freqHi: fr[1],
+        tonal: [],
+        guess: null,
+        kind: "short",
       });
     }
     return out;
@@ -343,6 +446,7 @@ export class SoundDetector {
 
     // 1. Smooth band levels (dB domain: fast, symmetric release) and track the adaptive floor.
     const a = 1 - Math.exp(-dt / SMOOTH_TAU);
+    const af = 1 - Math.exp(-dt / FAST_TAU);
     const down = 1 - Math.exp(-dt / 1.5);
     const warm = time - this.startTime < WARMUP_SEC;
     for (let b = 0; b < BAND_COUNT; b++) {
@@ -354,10 +458,12 @@ export class SoundDetector {
       const v = Math.max(-160, raw);
       if (!this.initialized || Number.isNaN(this.smoothed[b])) {
         this.smoothed[b] = v;
+        this.fast[b] = v;
         this.floor[b] = v;
         continue;
       }
       this.smoothed[b] += a * (v - this.smoothed[b]);
+      this.fast[b] += af * (v - this.fast[b]);
       const ls = this.smoothed[b];
       if (warm) this.floor[b] = Math.min(this.floor[b] + (ls - this.floor[b]) * 0.2, ls + 3);
       else if (ls < this.floor[b]) this.floor[b] += (ls - this.floor[b]) * down;
@@ -371,20 +477,32 @@ export class SoundDetector {
     if (this.hold) {
       this.presence.clear();
       this.unknown = this.resetUnknown(time);
+      this.short = newShort(time);
       return out;
     }
 
-    // 2. Excess over reference.
+    // 2. Excess over reference, for bands that can be audible at all.
     const ref = this.reference;
     const thr = this.settings.thresholdDb;
+    let roomPower = 0;
+    for (let b = 0; b < BAND_COUNT; b++) {
+      const r = ref ? ref.bandDb[b] : this.floor[b];
+      if (!Number.isNaN(r)) roomPower += Math.pow(10, (r + A_WEIGHT_DB[b]) / 10);
+    }
+    const audibleFloor = 10 * Math.log10(roomPower + 1e-30) - AUDIBLE_RANGE_DB;
     for (let b = 0; b < BAND_COUNT; b++) {
       const s = this.smoothed[b];
       const r = ref ? ref.bandDb[b] : this.floor[b];
-      if (Number.isNaN(s) || Number.isNaN(r)) {
+      if (Number.isNaN(s) || Number.isNaN(r) || BAND_CENTERS[b] < this.settings.minFreqHz) {
         this.excess[b] = 0;
+        this.fastExcess[b] = Number.NaN;
         continue;
       }
       this.excess[b] = s - r;
+      this.fastExcess[b] = this.fast[b] - r;
+      const w = A_WEIGHT_DB[b];
+      this.audible[b] = s + w >= audibleFloor ? 1 : 0;
+      this.fastAudible[b] = this.fast[b] + w >= audibleFloor ? 1 : 0;
     }
     if (time - this.startTime < WARMUP_SEC) return out;
 
@@ -396,8 +514,10 @@ export class SoundDetector {
     // 3. Known profiles: continuous template matching.
     this.explained.fill(0);
     this.strong.fill(0);
+    this.expected.fill(0);
     const pa = 1 - Math.exp(-dt / PRESENCE_TAU);
     for (const prof of this.profiles) {
+      if (prof.kind === "short") continue;
       let st = this.presence.get(prof.id);
       if (!st) {
         st = {
@@ -422,8 +542,9 @@ export class SoundDetector {
           st.offAccum = 0;
           st.scoreSum = 0;
           st.acc = newAccumulator();
-          // An unknown event that began with this sound's onset was this sound all along.
+          // An unknown/short event that began with this sound's onset was this sound all along.
           if (this.unknown.onset >= st.t0 - 2) this.unknown = this.resetUnknown(time);
+          if (this.short.open && this.short.t0 >= st.t0 - 2) this.short = newShort(time);
         }
       }
       if (st.on) {
@@ -437,6 +558,7 @@ export class SoundDetector {
           );
           if (expect >= SIG_MIN_DB && this.excess[b] <= expect + EXPLAIN_MARGIN_DB) this.explained[b] = 1;
           if (prof.signature[b] >= strongMin) this.strong[b] = 1;
+          if (expect > this.expected[b]) this.expected[b] = expect;
         }
         this.accumulate(st.acc, (b) => prof.signature[b] >= SIG_MIN_DB && this.explained[b] === 1, bandThr);
         if (tonal)
@@ -485,7 +607,7 @@ export class SoundDetector {
     let activeCount = 0;
     let strongest = 0;
     for (let b = 0; b < BAND_COUNT; b++) {
-      if (this.explained[b]) continue;
+      if (this.explained[b] || !this.audible[b]) continue;
       const x = this.excess[b];
       const t = bandThr(b);
       if (x > t) {
@@ -526,9 +648,144 @@ export class SoundDetector {
       if (time - uu.lastActive >= UNKNOWN_RELEASE_SEC) {
         out.push(...this.closeUnknown(uu));
         this.unknown = this.resetUnknown(time);
+      } else if (time - uu.t0 >= UNKNOWN_MAX_SEC) {
+        // Still going: learn it now so live recognition takes over instead of an endless "unknown".
+        out.push(...this.closeUnknown(uu));
+        this.unknown = this.resetUnknown(time);
+        this.unknown.lastActive = time;
       }
     }
+
+    // 5. Short events (fast path).
+    if (this.settings.shortEvents) out.push(...this.processShort(time, dt));
     return out;
+  }
+
+  private processShort(time: number, dt: number): DetectorOutput[] {
+    const thr = this.settings.thresholdDb;
+    const ref = this.reference;
+    // The fast path is noisier: its threshold follows the per-frame spread seen in the baseline.
+    const fastThr = (b: number) => {
+      const sd = ref?.bandStdDb?.[b] ?? 0;
+      return Math.max(thr + 3, Math.min(3 * sd, thr + 12));
+    };
+    // A band is covered by a running source only while that source is audible there (its slow
+    // excess is near what it expects) and the burst is not much louder than it.
+    const soundingNow = (b: number) =>
+      this.expected[b] >= thr && this.excess[b] >= Math.max(thr, this.expected[b] - 6);
+    const open = this.short.open;
+    const sounding = (b: number) => (open ? this.short.sounding[b] === 1 : soundingNow(b));
+    const hidden = (b: number, x: number) => sounding(b) && x <= this.expected[b] + EXPLAIN_MARGIN_DB;
+    let count = 0;
+    let strongest = 0;
+    let rising = 0;
+    for (let b = 0; b < BAND_COUNT; b++) {
+      const x = this.fastExcess[b];
+      if (Number.isNaN(x) || hidden(b, x) || !this.fastAudible[b]) continue;
+      const t = fastThr(b);
+      if (x > t) {
+        count++;
+        strongest = Math.max(strongest, x - t);
+        // Onset: the fast level jumps ahead of the slow one. A fading sound never does this.
+        if (this.fast[b] - this.smoothed[b] >= SHORT_ONSET_DB) rising++;
+      }
+    }
+    const active = count >= 3 || strongest >= 8;
+    if (!this.short.open) {
+      if (!active || rising < 2) return [];
+      this.short = newShort(time - dt);
+      this.short.open = true;
+      for (let b = 0; b < BAND_COUNT; b++) this.short.sounding[b] = soundingNow(b) ? 1 : 0;
+    }
+    const sh = this.short;
+    if (active) {
+      sh.lastActive = time;
+      sh.acc.frames++;
+      for (let b = 0; b < BAND_COUNT; b++) {
+        const x = this.fastExcess[b];
+        if (Number.isNaN(x)) continue;
+        if (hidden(b, x)) {
+          sh.masked[b] = 1;
+          continue;
+        }
+        const v = Math.max(0, x);
+        sh.acc.sum[b] += v;
+        if (v > fastThr(b) && v > sh.acc.peak) sh.acc.peak = v;
+        // Fluctuations of a running source are not a new sound: it claims its strong bands unless
+        // the burst there is far louder than the source itself.
+        if (this.strong[b] && sounding(b) && x <= this.expected[b] + SHORT_CLAIM_MARGIN_DB) {
+          sh.claimed[b] = 1;
+        }
+      }
+    }
+    if (time - sh.lastActive < SHORT_RELEASE_SEC) return [];
+    this.short = newShort(time);
+    return this.closeShort(sh, dt);
+  }
+
+  private closeShort(sh: ShortState, dt: number): DetectorOutput[] {
+    const t1 = sh.lastActive + dt;
+    const duration = t1 - sh.t0;
+    // Longer sounds belong to the sustained path (which needs at least minEventSec).
+    if (duration < this.settings.shortMinSec || duration >= this.settings.minEventSec) return [];
+    if (sh.acc.frames === 0) return [];
+    const { signature: raw } = finishSignature(sh.acc);
+    const signature = raw.map((v, b) => (sh.claimed[b] ? 0 : v));
+    const energy = (sig: number[]) => sig.reduce((acc, v) => acc + v * v, 0);
+    if (energy(signature) === 0 || energy(signature) < 0.35 * energy(raw)) return [];
+    const kept = signature.filter((v) => v > 0);
+    if (kept.length < 2) return [];
+    const mean = kept.reduce((a, v) => a + v, 0) / kept.length;
+    const fr = signatureRange(signature, this.settings.thresholdDb);
+    const base = {
+      t0: sh.t0,
+      t1,
+      peakExcessDb: sh.acc.peak,
+      meanExcessDb: mean,
+      freqLo: fr[0],
+      freqHi: fr[1],
+      tonal: [] as number[],
+      signature,
+    };
+    // Compare only on bands we could actually observe (not hidden by sustained sources).
+    const hidden = sh.masked.some((m) => m === 1) ? sh.masked : undefined;
+    const best = this.bestMatch(signature, [], "short", duration, hidden);
+    const needed = Math.min(0.95, this.settings.matchThreshold + SHORT_MATCH_BONUS);
+    // Partly hidden behind running sources: only accept an unambiguous match.
+    const maskedShare = sh.masked.reduce((a, m) => a + m, 0) / BAND_COUNT;
+    if (best && maskedShare > 0.25) {
+      const runnerUp = this.bestMatch(signature, [], "short", duration, hidden, best.profileId);
+      if (best.score < needed + 0.05 || (runnerUp && best.score - runnerUp.score < 0.1)) return [];
+    }
+    if (best && best.score >= needed) {
+      const prof = this.profiles.find((p) => p.id === best.profileId)!;
+      const outs: DetectorOutput[] = [
+        {
+          type: "occurrence",
+          occurrence: { ...base, profileId: prof.id, confidence: best.score, via: "cluster" },
+        },
+      ];
+      if (prof.learn) {
+        prof.durationSec = (prof.durationSec ?? duration) * (1 - LEARN_RATE) + duration * LEARN_RATE;
+        outs.push(this.learn(prof, signature, []));
+      }
+      return outs;
+    }
+    // A burst we only saw partially (behind running sources) is too unreliable to found a new source.
+    if (maskedShare > 0.25) return [];
+    const profile: DetectorProfile = {
+      id: this.newId(),
+      signature,
+      tonal: [],
+      learn: true,
+      kind: "short",
+      durationSec: Math.round(duration * 100) / 100,
+    };
+    this.profiles.push(profile);
+    return [
+      { type: "new-profile", profile },
+      { type: "occurrence", occurrence: { ...base, profileId: profile.id, confidence: 1, via: "new" } },
+    ];
   }
 
   private isExplainedFreq(f: number): boolean {
@@ -608,10 +865,26 @@ export class SoundDetector {
     return score;
   }
 
-  private bestMatch(signature: number[], tonal: number[]): { profileId: string; score: number } | null {
+  private bestMatch(
+    signature: number[],
+    tonal: number[],
+    kind: ProfileKind = "sustained",
+    durationSec = 0,
+    hidden?: Uint8Array,
+    exclude?: string,
+  ): { profileId: string; score: number } | null {
     let best: { profileId: string; score: number } | null = null;
     for (const p of this.profiles) {
-      const s = signatureSimilarity(signature, tonal, p.signature, p.tonal);
+      if ((p.kind ?? "sustained") !== kind || p.id === exclude) continue;
+      const theirs = hidden ? p.signature.map((v, b) => (hidden[b] ? 0 : v)) : p.signature;
+      let s = signatureSimilarity(signature, tonal, theirs, p.tonal);
+      if (hidden) {
+        // Seeing only a small part of a candidate's fingerprint is weak evidence for it.
+        const energy = (v: readonly number[]) => v.reduce((acc, x) => acc + x * x, 0);
+        const visible = energy(p.signature) > 0 ? energy(theirs) / energy(p.signature) : 0;
+        s *= Math.pow(visible, 0.25);
+      }
+      if (kind === "short") s *= durationFactor(durationSec, p.durationSec ?? durationSec);
       if (!best || s > best.score) best = { profileId: p.id, score: s };
     }
     return best;
@@ -674,6 +947,12 @@ export class SoundDetector {
     const nextTonal = merged.sort((x, y) => x - y).slice(0, 8);
     prof.signature = next;
     prof.tonal = nextTonal;
-    return { type: "profile-learned", id: prof.id, signature: next, tonal: nextTonal };
+    return {
+      type: "profile-learned",
+      id: prof.id,
+      signature: next,
+      tonal: nextTonal,
+      durationSec: prof.durationSec,
+    };
   }
 }

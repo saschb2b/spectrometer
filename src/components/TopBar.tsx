@@ -13,6 +13,7 @@ import StopRoundedIcon from "@mui/icons-material/StopRounded";
 import TuneRoundedIcon from "@mui/icons-material/TuneRounded";
 import VerifiedRoundedIcon from "@mui/icons-material/VerifiedRounded";
 import WarningAmberRoundedIcon from "@mui/icons-material/WarningAmberRounded";
+import NightsStayRoundedIcon from "@mui/icons-material/NightsStayRounded";
 import { tokens } from "@/app/theme";
 import { formatDuration } from "@/dsp/units";
 import { getEngineIfReady, useStore, useWorkspace } from "@/state/store";
@@ -46,6 +47,7 @@ export function TopBar() {
   const live = useStore((s) => s.live);
   const tick = useStore((s) => s.tick);
   const calibration = useStore((s) => s.settings.calibration);
+  const wake = useStore((s) => s.wake);
   const baselineSec = useStore((s) => s.settings.baselineSec);
   const { stop, goLive, freezeAt, captureBaseline, cancelBaseline, toggleRecording, setSettingsOpen } =
     useStore.getState();
@@ -114,6 +116,23 @@ export function TopBar() {
         </Box>
       ) : null}
       <Box sx={{ flex: 1 }} />
+      {running ? (
+        <Tooltip
+          title={
+            wake === "on"
+              ? "Keeping the screen awake while listening. Keep this tab open and the computer plugged in overnight."
+              : "The screen may go to sleep and stop listening. Disable sleep in your power settings for overnight monitoring."
+          }
+        >
+          <NightsStayRoundedIcon
+            sx={{
+              fontSize: 18,
+              color: wake === "on" ? "text.secondary" : tokens.warn,
+              display: { xs: "none", sm: "block" },
+            }}
+          />
+        </Tooltip>
+      ) : null}
       <Tooltip
         title={
           calibration ? `Calibration ${calibration.fileName}` : "No calibration file loaded — levels in dBFS"
@@ -132,9 +151,9 @@ export function TopBar() {
           }}
           sx={{
             display: { xs: "none", lg: "flex" },
-            bgcolor: calibration ? "rgba(52,211,153,0.12)" : "rgba(148,163,184,0.08)",
-            color: calibration ? tokens.live : "text.secondary",
-            "& .MuiChip-icon": { color: "inherit" },
+            bgcolor: tokens.surfaceHover,
+            color: "text.secondary",
+            "& .MuiChip-icon": { color: calibration ? tokens.live : "inherit" },
           }}
         />
       </Tooltip>
@@ -152,7 +171,7 @@ export function TopBar() {
                   position: "absolute",
                   inset: 0,
                   width: `${baselineProgress * 100}%`,
-                  bgcolor: "rgba(139,124,255,0.3)",
+                  bgcolor: "rgba(148,163,184,0.18)",
                   transition: "width 120ms linear",
                 }}
               />

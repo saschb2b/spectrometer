@@ -10,6 +10,8 @@ import {
   getEngine,
 } from "@/audio/engine";
 import { DEFAULT_DETECTOR_SETTINGS, type DetectorOutput, type DetectorProfile } from "@/dsp/detector";
+import { type WakeState, keepAwake, releaseAwake } from "@/lib/wakeLock";
+import { deleteSnippets, saveSnippet } from "./snippets";
 import type { Clip, Settings, SoundEvent, SoundProfile, Workspace } from "./types";
 
 export const PROFILE_COLORS = [
@@ -26,6 +28,8 @@ export const PROFILE_COLORS = [
 ];
 
 const MAX_EVENTS = 2000;
+const SNIPPETS_PER_PROFILE = 12;
+const SNIPPETS_TOTAL = 400;
 
 export const DEFAULT_SETTINGS: Settings = {
   fftSize: 8192,
@@ -45,6 +49,7 @@ export const DEFAULT_SETTINGS: Settings = {
   trimDb: 0,
   baselineSec: 10,
   deviceId: null,
+  autoRange: true,
 };
 
 const emptyWorkspace = (): Workspace => ({ baseline: null, profiles: [], events: [], unknownCounter: 0 });
@@ -68,6 +73,8 @@ interface State {
   highlightEventId: string | null;
   /** Source whose frequency footprint is isolated in the spectrogram. */
   isolateId: string | null;
+  /** Screen wake lock while listening (overnight monitoring). */
+  wake: WakeState;
 }
 
 interface Actions {
@@ -84,6 +91,8 @@ interface Actions {
   deleteProfile: (id: string) => void;
   mergeProfile: (fromId: string, intoId: string) => void;
   clearHistory: () => void;
+  /** Forget every learned source and its events (keeps the baseline). */
+  forgetSources: () => void;
   goLive: () => void;
   freezeAt: (time: number) => void;
   focusEvent: (event: SoundEvent) => void;
@@ -97,8 +106,47 @@ export type Store = State & Actions;
 
 const newId = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
 
-function toDetectorProfiles(ws: Workspace): DetectorProfile[] {
-  return ws.profiles.map((p) => ({ id: p.id, signature: p.signature, tonal: p.tonal, learn: p.learn }));
+export function toDetectorProfiles(profiles: SoundProfile[]): DetectorProfile[] {
+  return profiles.map((p) => ({
+    id: p.id,
+    signature: p.signature,
+    tonal: p.tonal,
+    learn: p.learn,
+    kind: p.kind,
+    durationSec: p.durationSec,
+  }));
+}
+
+/** Keep snippets only for the newest events per source; returns the events and ids to delete. */
+function pruneSnippets(events: SoundEvent[]): { events: SoundEvent[]; drop: string[] } {
+  const perProfile = new Map<string, number>();
+  let total = 0;
+  const drop: string[] = [];
+  const next = events.map((e) => {
+    if (!e.snippetId) return e;
+    const n = (perProfile.get(e.profileId) ?? 0) + 1;
+    perProfile.set(e.profileId, n);
+    total++;
+    if (n <= SNIPPETS_PER_PROFILE && total <= SNIPPETS_TOTAL) return e;
+    drop.push(e.snippetId);
+    return { ...e, snippetId: undefined };
+  });
+  return drop.length > 0 ? { events: next, drop } : { events, drop };
+}
+
+function snippetIds(events: SoundEvent[]): string[] {
+  return events.flatMap((e) => (e.snippetId ? [e.snippetId] : []));
+}
+
+/** Workspaces saved before short-event support have no profile kind. */
+function migrateWorkspace(ws: Workspace): Workspace {
+  return {
+    ...ws,
+    profiles: ws.profiles.map((p) => ({
+      ...p,
+      kind: (p.kind as SoundProfile["kind"] | undefined) ?? "sustained",
+    })),
+  };
 }
 
 let engineRef: AudioEngine | null = null;
@@ -133,6 +181,21 @@ export const useStore = create<Store>()(
           },
           onEnded: (reason) => {
             set({ status: "error", error: reason, stream: null, tick: null, live: true });
+            void releaseAwake();
+          },
+          onSnippet: (key, snippet) => {
+            const kind = get().activeKind;
+            const ws = get().workspaces[kind];
+            const ev = ws.events.find((e) => e.sessionId === key.sessionId && e.t0 === key.t0);
+            if (!ev) return;
+            if (ws.profiles.find((p) => p.id === ev.profileId)?.muted) return;
+            void saveSnippet(ev.id, snippet, kind === "mic");
+            patchWs((w) => {
+              const withSnippet = w.events.map((e) => (e.id === ev.id ? { ...e, snippetId: ev.id } : e));
+              const { events, drop } = pruneSnippets(withSnippet);
+              void deleteSnippets(drop);
+              return { ...w, events };
+            });
           },
         };
         return engineRef;
@@ -156,6 +219,8 @@ export const useStore = create<Store>()(
                   signature: o.profile.signature,
                   tonal: o.profile.tonal,
                   learn: true,
+                  kind: o.profile.kind ?? "sustained",
+                  durationSec: o.profile.durationSec,
                   muted: false,
                   createdAt: Date.now(),
                   occurrences: 0,
@@ -168,7 +233,14 @@ export const useStore = create<Store>()(
               ];
             } else if (o.type === "profile-learned") {
               profiles = profiles.map((p) =>
-                p.id === o.id ? { ...p, signature: o.signature, tonal: o.tonal } : p,
+                p.id === o.id
+                  ? {
+                      ...p,
+                      signature: o.signature,
+                      tonal: o.tonal,
+                      durationSec: o.durationSec ?? p.durationSec,
+                    }
+                  : p,
               );
             } else {
               const oc = o.occurrence;
@@ -188,6 +260,7 @@ export const useStore = create<Store>()(
                 tonal: oc.tonal,
                 via: oc.via,
               };
+              void deleteSnippets(snippetIds(events.slice(MAX_EVENTS - 1)));
               events = [ev, ...events].slice(0, MAX_EVENTS);
               profiles = profiles.map((p) =>
                 p.id === oc.profileId
@@ -223,6 +296,7 @@ export const useStore = create<Store>()(
         selectedProfileId: null,
         highlightEventId: null,
         isolateId: null,
+        wake: "off",
 
         setSettings: (patch) => {
           const settings = { ...get().settings, ...patch };
@@ -241,13 +315,16 @@ export const useStore = create<Store>()(
           set({ status: "starting", error: null, activeKind: kind, live: true });
           if (kind === "demo") set((s) => ({ workspaces: { ...s.workspaces, demo: emptyWorkspace() } }));
           const w = get().workspaces[kind];
-          eng.setProfiles(toDetectorProfiles(w));
+          eng.setProfiles(toDetectorProfiles(w.profiles));
           eng.setBaseline(w.baseline);
           try {
             const id = deviceId === undefined ? get().settings.deviceId : deviceId;
             const stream = kind === "demo" ? await eng.startDemo() : await eng.startMic(id);
             if (kind === "mic") set((s) => ({ settings: { ...s.settings, deviceId: id ?? null } }));
             set({ status: "running", stream });
+            void keepAwake((wake) => {
+              set({ wake });
+            });
             // The demo starts with a few quiet seconds: use them as its baseline.
             if (kind === "demo") eng.startBaseline(5);
           } catch (err) {
@@ -265,7 +342,8 @@ export const useStore = create<Store>()(
 
         stop: async () => {
           await engineRef?.stop();
-          set({ status: "idle", stream: null, tick: null, live: true });
+          await releaseAwake();
+          set({ status: "idle", stream: null, tick: null, live: true, wake: "off" });
         },
 
         captureBaseline: () => {
@@ -343,6 +421,9 @@ export const useStore = create<Store>()(
         },
 
         deleteProfile: (id) => {
+          void deleteSnippets(
+            snippetIds(get().workspaces[get().activeKind].events.filter((e) => e.profileId === id)),
+          );
           patchWs((w) => ({
             ...w,
             profiles: w.profiles.filter((p) => p.id !== id),
@@ -380,11 +461,18 @@ export const useStore = create<Store>()(
         },
 
         clearHistory: () => {
+          void deleteSnippets(snippetIds(get().workspaces[get().activeKind].events));
           patchWs((w) => ({
             ...w,
             events: [],
             profiles: w.profiles.map((p) => ({ ...p, occurrences: 0, totalSec: 0 })),
           }));
+        },
+
+        forgetSources: () => {
+          void deleteSnippets(snippetIds(get().workspaces[get().activeKind].events));
+          patchWs((w) => ({ ...w, profiles: [], events: [], unknownCounter: 0 }));
+          set({ selectedProfileId: null, isolateId: null, highlightEventId: null });
         },
 
         goLive: () => {
@@ -412,7 +500,7 @@ export const useStore = create<Store>()(
           set({ isolateId: id });
         },
         importWorkspace: (imported) => {
-          patchWs(() => imported);
+          patchWs(() => migrateWorkspace(imported));
           engineRef?.setBaseline(imported.baseline);
         },
       };
@@ -429,8 +517,16 @@ export const useStore = create<Store>()(
         const p = persisted as Partial<State> | undefined;
         return {
           ...current,
-          settings: { ...current.settings, ...p?.settings },
-          workspaces: { mic: p?.workspaces?.mic ?? current.workspaces.mic, demo: emptyWorkspace() },
+          settings: {
+            ...current.settings,
+            ...p?.settings,
+            // Newer detector options get their defaults when older settings are loaded.
+            detector: { ...current.settings.detector, ...p?.settings?.detector },
+          },
+          workspaces: {
+            mic: migrateWorkspace(p?.workspaces?.mic ?? current.workspaces.mic),
+            demo: emptyWorkspace(),
+          },
         };
       },
     },
@@ -443,9 +539,7 @@ useStore.subscribe((s) => {
   const profiles = s.workspaces[s.activeKind].profiles;
   if (profiles === lastProfiles || !engineRef) return;
   lastProfiles = profiles;
-  engineRef.setProfiles(
-    profiles.map((p) => ({ id: p.id, signature: p.signature, tonal: p.tonal, learn: p.learn })),
-  );
+  engineRef.setProfiles(toDetectorProfiles(profiles));
 });
 
 // Automation hook for e2e tests, screenshot scripts and coding agents (see AGENTS.md).

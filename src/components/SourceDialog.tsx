@@ -18,6 +18,8 @@ import { clockTime } from "@/lib/format";
 import { PROFILE_COLORS, useStore, useWorkspace } from "@/state/store";
 import type { SoundProfile } from "@/state/types";
 import { SignatureBars } from "./SignatureBars";
+import { SnippetButtons } from "./SnippetButtons";
+import { SourceDot } from "./SourceDot";
 
 const SUGGESTIONS = [
   "Fridge",
@@ -55,6 +57,7 @@ function SourceForm({ profile }: { profile: SoundProfile }) {
   const [name, setName] = useState(profile.named ? profile.name : "");
   const events = ws.events.filter((e) => e.profileId === profile.id);
   const others = ws.profiles.filter((p) => p.id !== profile.id);
+  const latest = events.find((e) => e.snippetId);
 
   const save = () => {
     const trimmed = name.trim();
@@ -66,9 +69,38 @@ function SourceForm({ profile }: { profile: SoundProfile }) {
     <>
       <DialogContent sx={{ display: "flex", flexDirection: "column", gap: 2.5, pt: 3 }}>
         <Box sx={{ display: "flex", gap: 1.5, alignItems: "center" }}>
-          <Box sx={{ width: 14, height: 14, borderRadius: 1, bgcolor: profile.color }} />
-          <Typography variant="h2">{profile.named ? profile.name : "Name this sound"}</Typography>
+          <SourceDot color={profile.color} size={12} />
+          <Typography variant="h2" sx={{ flex: 1 }}>
+            {profile.named ? profile.name : "Name this sound"}
+          </Typography>
+          <Typography variant="caption" sx={{ color: "text.secondary" }}>
+            {profile.kind === "short"
+              ? `Short sound${profile.durationSec ? ` · ≈${profile.durationSec.toFixed(1)} s` : ""}`
+              : "Continuous sound"}
+          </Typography>
         </Box>
+        {latest ? (
+          <Box
+            sx={{
+              display: "flex",
+              alignItems: "center",
+              gap: 1,
+              px: 1.5,
+              py: 1,
+              borderRadius: 2,
+              border: `1px solid ${tokens.border}`,
+            }}
+          >
+            <Box sx={{ flex: 1, minWidth: 0 }}>
+              <Typography variant="body2">Listen before you name it</Typography>
+              <Typography variant="caption" sx={{ color: "text.secondary" }}>
+                Latest occurrence at {clockTime(latest.start)} · isolated keeps only this source&apos;s
+                frequencies
+              </Typography>
+            </Box>
+            <SnippetButtons event={latest} size="medium" />
+          </Box>
+        ) : null}
         <Box>
           <Typography variant="overline" sx={{ color: "text.secondary" }}>
             Fingerprint · excess over baseline, 20 Hz – 20 kHz
@@ -219,11 +251,9 @@ function SourceForm({ profile }: { profile: SoundProfile }) {
         {events.length > 0 ? (
           <Box>
             <Typography variant="overline" sx={{ color: "text.secondary" }}>
-              Recent occurrences
+              Occurrences · listen as recorded or isolated
             </Typography>
-            <Box
-              sx={{ display: "flex", flexDirection: "column", gap: 0.5, maxHeight: 160, overflowY: "auto" }}
-            >
+            <Box sx={{ display: "flex", flexDirection: "column", maxHeight: 200, overflowY: "auto" }}>
               {events.slice(0, 20).map((e) => (
                 <Box
                   key={e.id}
@@ -232,22 +262,31 @@ function SourceForm({ profile }: { profile: SoundProfile }) {
                     selectProfile(null);
                   }}
                   sx={{
-                    display: "flex",
-                    gap: 2,
+                    display: "grid",
+                    gridTemplateColumns: "1fr auto",
+                    alignItems: "center",
                     px: 1,
-                    py: 0.5,
+                    py: 0.25,
                     borderRadius: 1,
                     cursor: "pointer",
-                    fontFamily: tokens.mono,
-                    fontSize: 12,
-                    color: "text.secondary",
-                    "&:hover": { bgcolor: "rgba(148,163,184,0.08)" },
+                    "&:hover": { bgcolor: tokens.surfaceHover },
                   }}
                 >
-                  <span>{clockTime(e.start)}</span>
-                  <span>{formatDuration(e.t1 - e.t0)}</span>
-                  <span>+{e.peakExcessDb.toFixed(0)} dB</span>
-                  <span>{e.via === "new" ? "first seen" : `${Math.round(e.confidence * 100)}%`}</span>
+                  <Box
+                    sx={{
+                      display: "flex",
+                      gap: 2,
+                      fontFamily: tokens.mono,
+                      fontSize: 12,
+                      color: "text.secondary",
+                    }}
+                  >
+                    <span>{clockTime(e.start)}</span>
+                    <span>{formatDuration(e.t1 - e.t0)}</span>
+                    <span>+{e.peakExcessDb.toFixed(0)} dB</span>
+                    <span>{e.via === "new" ? "first seen" : `${Math.round(e.confidence * 100)}%`}</span>
+                  </Box>
+                  <SnippetButtons event={e} />
                 </Box>
               ))}
             </Box>

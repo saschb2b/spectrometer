@@ -45,7 +45,7 @@ export function CalibrationDrop({ compact = false }: { compact?: boolean }) {
       sx={{
         p: compact ? 1.25 : 1.75,
         borderRadius: 2.5,
-        border: `1px dashed ${over ? tokens.accent : calibration ? "rgba(52,211,153,0.5)" : tokens.borderStrong}`,
+        border: `1px dashed ${over ? tokens.accent : tokens.borderStrong}`,
         bgcolor: over ? "rgba(139,124,255,0.08)" : "transparent",
         display: "flex",
         alignItems: "center",

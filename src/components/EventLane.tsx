@@ -85,8 +85,8 @@ export function EventLane() {
           ctx.lineTo(xOf(view.end), r.y + r.h);
           ctx.closePath();
           const g = ctx.createLinearGradient(0, r.y, 0, r.y + r.h);
-          g.addColorStop(0, "rgba(139,124,255,0.28)");
-          g.addColorStop(1, "rgba(139,124,255,0.02)");
+          g.addColorStop(0, "rgba(148,163,184,0.22)");
+          g.addColorStop(1, "rgba(148,163,184,0.02)");
           ctx.fillStyle = g;
           ctx.fill();
         }
@@ -144,7 +144,7 @@ export function EventLane() {
         const x1 = Math.min(r.x + r.w, xOf(it.t1));
         const y = r.y + row * (ROW_H + 3);
         ctx.globalAlpha = it.muted ? 0.4 : 1;
-        ctx.fillStyle = hexAlpha(it.color, it.live ? 0.35 : 0.85);
+        ctx.fillStyle = hexAlpha(it.color, it.live ? 0.25 : 0.6);
         ctx.beginPath();
         ctx.roundRect(x0, y, Math.max(3, x1 - x0), ROW_H, 4);
         ctx.fill();
@@ -161,7 +161,7 @@ export function EventLane() {
           ctx.clip();
           ctx.font = `600 10.5px var(--font-sans), system-ui`;
           ctx.textAlign = "left";
-          ctx.fillStyle = it.live ? "#fff" : "#0B0F15";
+          ctx.fillStyle = tokens.text;
           ctx.fillText(it.name, x0 + 6, y + ROW_H / 2 + 0.5);
           ctx.restore();
         }

@@ -8,6 +8,7 @@ import Drawer from "@mui/material/Drawer";
 import IconButton from "@mui/material/IconButton";
 import MenuItem from "@mui/material/MenuItem";
 import Slider from "@mui/material/Slider";
+import Switch from "@mui/material/Switch";
 import TextField from "@mui/material/TextField";
 import ToggleButton from "@mui/material/ToggleButton";
 import ToggleButtonGroup from "@mui/material/ToggleButtonGroup";
@@ -242,10 +243,21 @@ export function SettingsDrawer() {
               max={settings.calibration ? 140 : 0}
               onChange={(_, v) => {
                 const [lo, hi] = v;
-                setSettings({ dbMin: lo, dbMax: Math.max(lo + 10, hi) });
+                setSettings({ dbMin: lo, dbMax: Math.max(lo + 10, hi), autoRange: false });
               }}
             />
           </Box>
+          <Row
+            label="Fit colour range automatically"
+            hint="Follows the room's noise floor and the loudest recent sounds. Dragging the range turns it off."
+          >
+            <Switch
+              checked={settings.autoRange}
+              onChange={(_, v) => {
+                setSettings({ autoRange: v });
+              }}
+            />
+          </Row>
           <Row label="Mains frequency (guides)">
             <ToggleButtonGroup
               size="small"
@@ -314,6 +326,55 @@ export function SettingsDrawer() {
               }}
             />
           </Box>
+          <Row
+            label="Ignore below"
+            hint="Infrasound drifts with weather, building movement and ventilation. It is not detected below this frequency."
+          >
+            <ToggleButtonGroup
+              size="small"
+              exclusive
+              value={det.minFreqHz}
+              onChange={(_, v: number | null) => {
+                if (v) setSettings({ detector: { ...det, minFreqHz: v } });
+              }}
+            >
+              {[20, 30, 45].map((f) => (
+                <ToggleButton key={f} value={f}>
+                  {f} Hz
+                </ToggleButton>
+              ))}
+            </ToggleButtonGroup>
+          </Row>
+          <Row
+            label="Short events"
+            hint="Knocks, thumps, doors: anything from a fraction of a second up to the minimum duration above."
+          >
+            <Switch
+              checked={det.shortEvents}
+              onChange={(_, v) => {
+                setSettings({ detector: { ...det, shortEvents: v } });
+              }}
+            />
+          </Row>
+          {det.shortEvents ? (
+            <Box>
+              <Typography variant="body2">
+                Shortest event{" "}
+                <Typography component="span" variant="caption" sx={{ color: "text.secondary" }}>
+                  {det.shortMinSec.toFixed(2)} s
+                </Typography>
+              </Typography>
+              <Slider
+                value={det.shortMinSec}
+                min={0.05}
+                max={1}
+                step={0.05}
+                onChange={(_, v) => {
+                  setSettings({ detector: { ...det, shortMinSec: v } });
+                }}
+              />
+            </Box>
+          ) : null}
           <Row label="Baseline capture length">
             <ToggleButtonGroup
               size="small"
@@ -358,6 +419,21 @@ export function SettingsDrawer() {
             </Button>
             <Button color="warning" onClick={clearHistory} disabled={ws.events.length === 0}>
               Clear activity
+            </Button>
+            <Button
+              color="error"
+              disabled={ws.profiles.length === 0}
+              onClick={() => {
+                if (
+                  window.confirm(
+                    `Forget all ${ws.profiles.length} sources and their events? This cannot be undone.`,
+                  )
+                ) {
+                  useStore.getState().forgetSources();
+                }
+              }}
+            >
+              Forget all sources
             </Button>
           </Box>
         </Section>

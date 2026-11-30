@@ -2,10 +2,16 @@
 
 import { alpha, createTheme } from "@mui/material/styles";
 
+/**
+ * Colour roles (see AGENTS.md → "Colour"): surfaces and chrome are neutral graphite; `accent` marks
+ * the primary action and selection only; source colours identify sources (dot, bars, boxes) and
+ * never fill surfaces; live/warn/danger carry status only.
+ */
 export const tokens = {
   bg: "#080B10",
   surface: "#0E131B",
   surfaceRaised: "#131A24",
+  surfaceHover: "rgba(148, 163, 184, 0.07)",
   border: "rgba(148, 163, 184, 0.10)",
   borderStrong: "rgba(148, 163, 184, 0.18)",
   text: "#E6EAF2",
