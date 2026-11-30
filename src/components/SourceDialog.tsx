@@ -315,6 +315,14 @@ function SourceForm({ profile }: { profile: SoundProfile }) {
         <Button
           color="inherit"
           onClick={() => {
+            useStore.getState().openInLab(profile.id);
+          }}
+        >
+          Open in Lab
+        </Button>
+        <Button
+          color="inherit"
+          onClick={() => {
             selectProfile(null);
           }}
         >

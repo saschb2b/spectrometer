@@ -4,6 +4,8 @@ import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
 import Chip from "@mui/material/Chip";
 import IconButton from "@mui/material/IconButton";
+import ToggleButton from "@mui/material/ToggleButton";
+import ToggleButtonGroup from "@mui/material/ToggleButtonGroup";
 import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
 import FiberManualRecordRoundedIcon from "@mui/icons-material/FiberManualRecordRounded";
@@ -48,6 +50,8 @@ export function TopBar() {
   const tick = useStore((s) => s.tick);
   const calibration = useStore((s) => s.settings.calibration);
   const wake = useStore((s) => s.wake);
+  const view = useStore((s) => s.view);
+  const setView = useStore((s) => s.setView);
   const baselineSec = useStore((s) => s.settings.baselineSec);
   const { stop, goLive, freezeAt, captureBaseline, cancelBaseline, toggleRecording, setSettingsOpen } =
     useStore.getState();
@@ -78,6 +82,30 @@ export function TopBar() {
       }}
     >
       <Logo />
+      <ToggleButtonGroup
+        size="small"
+        exclusive
+        value={view}
+        onChange={(_, v: "live" | "lab" | null) => {
+          if (v) setView(v);
+        }}
+        aria-label="View"
+      >
+        <ToggleButton value="live" sx={{ px: 1.5 }}>
+          Live
+        </ToggleButton>
+        <Tooltip
+          title={
+            <>
+              Organise and inspect sources<Kbd>L</Kbd>
+            </>
+          }
+        >
+          <ToggleButton value="lab" sx={{ px: 1.5 }}>
+            Lab
+          </ToggleButton>
+        </Tooltip>
+      </ToggleButtonGroup>
       <Box sx={{ width: "1px", height: 24, bgcolor: tokens.border }} />
       <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
         <Box

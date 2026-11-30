@@ -56,7 +56,9 @@ src/
     types.ts        SoundProfile, SoundEvent, Clip, Settings
   components/     React UI. Canvas/WebGL renderers run their own rAF loops
     spectrogram/    WebGL2 spectrogram (SpectrogramGL.ts) + overlay canvas (axes, boxes, crosshair)
-    sidebar/        Now hearing, stat tiles, sources gallery, activity log, clips
+    sidebar/        Now hearing, stat tiles, sources gallery, activity log + night timeline, clips
+    lab/            The Lab view (#lab): library, overview (duplicates, table, sound map), source
+                    detail (summary, fingerprint spread, heat map, occurrence review, compare), undo
   lib/            Scales, formatting, canvas helpers, isolate mask
 scripts/
   screenshots.mjs   E2E smoke test + README screenshots (drives the app via window.spectrometer)
@@ -153,4 +155,7 @@ so a human can test with hardware.
 - State: add actions to `src/state/store.ts`. Components select narrow slices (`useStore((s) => s.x)`).
 - Imports use `@/…`. Type-only imports use inline `type`.
 - Keep the README concise. If the UI changes visibly, regenerate screenshots with `npm run screenshots`.
-- UX direction and rationale: `docs/ux-research.md`.
+- UX direction and rationale: `docs/ux-research.md` (live dashboard and Lab).
+- Lab edits that change data (move/remove/merge) go through `undoable()` (`src/components/lab/undo.tsx`).
+  Events carry a compact fingerprint (`sig`, `src/lib/sigCodec.ts`) used for typicality, spread and the
+  sound map; keep it when creating events.

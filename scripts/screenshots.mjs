@@ -176,6 +176,34 @@ try {
   await page.waitForTimeout(500);
   await page.locator("aside").screenshot({ path: join(outDir, "activity.png") });
   log("activity.png");
+
+  // The Lab: overview, then the fridge's detail page.
+  await page.evaluate(() => {
+    const st = window.spectrometer.store.getState();
+    st.updateProfile(st.workspaces[st.activeKind].profiles.find((p) => p.name === "Fridge").id, {
+      category: "appliance",
+      notes: "Kitchen fridge compressor.",
+    });
+    st.updateProfile(st.workspaces[st.activeKind].profiles.find((p) => p.name === "Technical room").id, {
+      category: "building",
+    });
+    st.openInLab(null);
+  });
+  await page.waitForTimeout(600);
+  if (!(await page.getByText("Your room").isVisible())) fail("lab overview not shown");
+  await page.screenshot({ path: join(outDir, "lab-overview.png") });
+  log("lab-overview.png");
+  await page.evaluate(() => {
+    const st = window.spectrometer.store.getState();
+    st.openInLab(st.workspaces[st.activeKind].profiles.find((p) => p.name === "Fridge").id);
+  });
+  await page.waitForTimeout(600);
+  await page.screenshot({ path: join(outDir, "lab-source.png") });
+  log("lab-source.png");
+  await page.getByRole("tab", { name: /Occurrences/ }).click();
+  await page.waitForTimeout(1500);
+  await page.screenshot({ path: join(outDir, "lab-occurrences.png") });
+  log("lab-occurrences.png");
 } finally {
   await browser.close();
   server?.close();

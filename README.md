@@ -35,6 +35,20 @@ have no mic at hand)
 | ----------------------------------------------- | --------------------------------------------------- |
 | ![Naming a source](docs/screenshots/source.png) | ![Activity timeline](docs/screenshots/activity.png) |
 
+### The Lab
+
+Press **L** (or switch to **Lab** in the top bar) to organise and inspect sources while listening
+continues. Each source gets a plain-language summary ("Tonal hum at 49 Hz, 98 Hz, typically +57 dB above
+the quiet room, on about 42 % of the time, mostly 22:00–06:00"), its fingerprint with the spread across
+occurrences, a weekday × hour heat map, rhythm (typical run, gap, on-time) and notes. The occurrence
+gallery shows every event with a spectrogram thumbnail and audio, sorted from most typical to unusual:
+confirm with **Y**, move with **N**, and undo any change. The overview suggests likely duplicates
+("Same sound?"), has a sortable source table and a sound map of all events.
+
+| Lab overview                                       | A source in the Lab                               |
+| -------------------------------------------------- | ------------------------------------------------- |
+| ![Lab overview](docs/screenshots/lab-overview.png) | ![Source detail](docs/screenshots/lab-source.png) |
+
 Audio is processed locally and never leaves the browser. Sources, events and the baseline are stored in
 `localStorage`, and event audio in IndexedDB. Export/import sources as JSON in the settings.
 
@@ -49,7 +63,8 @@ Audio is processed locally and never leaves the browser. Sources, events and the
    tab open and the computer plugged in; the app keeps the screen awake while it listens.
 
 Keyboard: `Space` live/review · `B` baseline · `R` record · `D` Δ view · `F` boxes · `H` mains guides ·
-`1–4` time span · `S` settings.
+`1–4` time span · `L` Lab · `S` settings. In the Lab's occurrence gallery: `←/→` move · `Y` belongs ·
+`N` not this source.
 
 ## Development
 

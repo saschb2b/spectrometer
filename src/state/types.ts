@@ -6,6 +6,20 @@ import type { Weighting } from "@/dsp/units";
 
 export type FreqScale = "log" | "linear" | "mel";
 
+export type View = "live" | "lab";
+
+/** User-assigned grouping in the Lab library. */
+export type SourceCategory = "appliance" | "building" | "neighbours" | "outside" | "people" | "other";
+
+export const CATEGORY_LABELS: Record<SourceCategory, string> = {
+  appliance: "Appliances",
+  building: "Building & technical",
+  neighbours: "Neighbours",
+  outside: "Outside",
+  people: "People & pets",
+  other: "Other",
+};
+
 export interface SoundProfile {
   id: string;
   name: string;
@@ -19,6 +33,9 @@ export interface SoundProfile {
   kind: ProfileKind;
   /** Typical event length of a short source (s). */
   durationSec?: number;
+  category?: SourceCategory;
+  /** Free-form notes from the user (where it comes from, what was tried, …). */
+  notes?: string;
   /** Still detected, but not highlighted or counted as a disturbance. */
   muted: boolean;
   createdAt: number;
@@ -49,6 +66,10 @@ export interface SoundEvent {
   via: "presence" | "cluster" | "new";
   /** Audio around the event (see src/state/snippets.ts), if it was kept. */
   snippetId?: string;
+  /** The event's own fingerprint, compact (see src/lib/sigCodec.ts). */
+  sig?: string;
+  /** Set when the user confirmed (true) the assignment in the Lab. */
+  verified?: boolean;
 }
 
 export interface Clip {

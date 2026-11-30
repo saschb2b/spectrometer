@@ -7,6 +7,7 @@ import { HISTORY_ROWS } from "@/audio/history";
 import { gridIndexOf } from "@/dsp/logGrid";
 import { getEngineIfReady, useStore } from "@/state/store";
 import { EventLane } from "./EventLane";
+import { Lab } from "./lab/Lab";
 import { LevelPanel } from "./LevelPanel";
 import { SettingsDrawer } from "./SettingsDrawer";
 import { SourceDialog } from "./SourceDialog";
@@ -58,7 +59,14 @@ function useShortcuts() {
       const engine = getEngineIfReady();
       const running = s.stream !== null && engine !== null;
       const rowSec = s.stream ? s.stream.hop / s.stream.sampleRate : 0.02;
-      switch (e.key.toLowerCase()) {
+      const key = e.key.toLowerCase();
+      if (key === "l") {
+        s.setView(s.view === "lab" ? "live" : "lab");
+        return;
+      }
+      // The Lab has its own keys (review); only global ones apply there.
+      if (s.view === "lab" && !["b", "r", "s"].includes(key)) return;
+      switch (key) {
         case " ":
           if (!running) return;
           e.preventDefault();
@@ -102,12 +110,29 @@ function useShortcuts() {
   }, []);
 }
 
+/** `#lab` in the URL opens the Lab (shareable, survives reloads). */
+function useViewFromHash() {
+  useEffect(() => {
+    const sync = () => {
+      const want = window.location.hash === "#lab" ? "lab" : "live";
+      if (useStore.getState().view !== want) useStore.getState().setView(want);
+    };
+    sync();
+    window.addEventListener("hashchange", sync);
+    return () => {
+      window.removeEventListener("hashchange", sync);
+    };
+  }, []);
+}
+
 export function Dashboard() {
   const status = useStore((s) => s.status);
   const error = useStore((s) => s.error);
+  const view = useStore((s) => s.view);
   const running = status === "running";
   useShortcuts();
   useAutoRange();
+  useViewFromHash();
 
   return (
     <Box
@@ -121,8 +146,10 @@ export function Dashboard() {
       }}
     >
       <TopBar />
+      {view === "lab" ? <Lab /> : null}
       <Box
         component="main"
+        hidden={view === "lab"}
         sx={{
           flex: 1,
           minHeight: 0,
@@ -132,6 +159,7 @@ export function Dashboard() {
           gridTemplateColumns: { xs: "1fr", lg: "minmax(0, 1fr) 360px" },
           gridTemplateRows: { xs: "auto auto", lg: "minmax(0, 1fr)" },
           overflow: { xs: "auto", lg: "hidden" },
+          "&[hidden]": { display: "none" },
         }}
       >
         <Box

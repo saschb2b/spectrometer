@@ -12,7 +12,8 @@ import {
 import { DEFAULT_DETECTOR_SETTINGS, type DetectorOutput, type DetectorProfile } from "@/dsp/detector";
 import { type WakeState, keepAwake, releaseAwake } from "@/lib/wakeLock";
 import { deleteSnippets, saveSnippet } from "./snippets";
-import type { Clip, Settings, SoundEvent, SoundProfile, Workspace } from "./types";
+import type { Clip, Settings, SoundEvent, SoundProfile, View, Workspace } from "./types";
+import { decodeSignature, encodeSignature } from "@/lib/sigCodec";
 
 export const PROFILE_COLORS = [
   "#FF5C8A",
@@ -75,6 +76,9 @@ interface State {
   isolateId: string | null;
   /** Screen wake lock while listening (overnight monitoring). */
   wake: WakeState;
+  view: View;
+  /** Source open in the Lab (null = library overview). */
+  labProfileId: string | null;
 }
 
 interface Actions {
@@ -93,6 +97,12 @@ interface Actions {
   clearHistory: () => void;
   /** Forget every learned source and its events (keeps the baseline). */
   forgetSources: () => void;
+  setView: (view: View) => void;
+  openInLab: (profileId: string | null) => void;
+  /** Reassign an event to another source, or to a new unnamed source (`null`). */
+  moveEvent: (eventId: string, toProfileId: string | null) => void;
+  removeEvent: (eventId: string) => void;
+  verifyEvent: (eventId: string, verified: boolean) => void;
   goLive: () => void;
   freezeAt: (time: number) => void;
   focusEvent: (event: SoundEvent) => void;
@@ -259,6 +269,7 @@ export const useStore = create<Store>()(
                 freqHi: oc.freqHi,
                 tonal: oc.tonal,
                 via: oc.via,
+                sig: encodeSignature(oc.signature),
               };
               void deleteSnippets(snippetIds(events.slice(MAX_EVENTS - 1)));
               events = [ev, ...events].slice(0, MAX_EVENTS);
@@ -297,6 +308,8 @@ export const useStore = create<Store>()(
         highlightEventId: null,
         isolateId: null,
         wake: "off",
+        view: "live",
+        labProfileId: null,
 
         setSettings: (patch) => {
           const settings = { ...get().settings, ...patch };
@@ -429,7 +442,11 @@ export const useStore = create<Store>()(
             profiles: w.profiles.filter((p) => p.id !== id),
             events: w.events.filter((e) => e.profileId !== id),
           }));
-          set((s) => ({ selectedProfileId: null, isolateId: s.isolateId === id ? null : s.isolateId }));
+          set((s) => ({
+            selectedProfileId: null,
+            isolateId: s.isolateId === id ? null : s.isolateId,
+            labProfileId: s.labProfileId === id ? null : s.labProfileId,
+          }));
         },
 
         mergeProfile: (fromId, intoId) => {
@@ -457,7 +474,10 @@ export const useStore = create<Store>()(
               events: w.events.map((e) => (e.profileId === fromId ? { ...e, profileId: intoId } : e)),
             };
           });
-          set({ selectedProfileId: intoId });
+          set((s) => ({
+            selectedProfileId: s.view === "live" ? intoId : null,
+            labProfileId: s.labProfileId === fromId ? intoId : s.labProfileId,
+          }));
         },
 
         clearHistory: () => {
@@ -473,6 +493,109 @@ export const useStore = create<Store>()(
           void deleteSnippets(snippetIds(get().workspaces[get().activeKind].events));
           patchWs((w) => ({ ...w, profiles: [], events: [], unknownCounter: 0 }));
           set({ selectedProfileId: null, isolateId: null, highlightEventId: null });
+        },
+
+        setView: (view) => {
+          set({ view });
+          if (typeof window !== "undefined") {
+            const hash = view === "lab" ? "#lab" : "";
+            if (window.location.hash !== hash)
+              history.replaceState(null, "", hash || window.location.pathname);
+          }
+        },
+        openInLab: (profileId) => {
+          set({ labProfileId: profileId, selectedProfileId: null });
+          get().setView("lab");
+        },
+        moveEvent: (eventId, toProfileId) => {
+          patchWs((w) => {
+            const ev = w.events.find((e) => e.id === eventId);
+            if (!ev || ev.profileId === toProfileId) return w;
+            let profiles = w.profiles;
+            let counter = w.unknownCounter;
+            let target = toProfileId;
+            const dur = (ev.end - ev.start) / 1000;
+            if (target === null) {
+              const from = profiles.find((p) => p.id === ev.profileId);
+              counter++;
+              target = newId();
+              profiles = [
+                ...profiles,
+                {
+                  id: target,
+                  name: `Unknown ${counter}`,
+                  named: false,
+                  color: PROFILE_COLORS[(profiles.length + 2) % PROFILE_COLORS.length],
+                  signature: ev.sig ? decodeSignature(ev.sig) : (from?.signature ?? []),
+                  tonal: ev.tonal,
+                  learn: true,
+                  kind: from?.kind ?? "sustained",
+                  durationSec: from?.kind === "short" ? dur : undefined,
+                  muted: false,
+                  createdAt: Date.now(),
+                  occurrences: 0,
+                  totalSec: 0,
+                  lastSeen: ev.end,
+                  peakExcessDb: 0,
+                  freqLo: ev.freqLo,
+                  freqHi: ev.freqHi,
+                },
+              ];
+            }
+            const to = target;
+            profiles = profiles.map((p) => {
+              if (p.id === ev.profileId) {
+                return {
+                  ...p,
+                  occurrences: Math.max(0, p.occurrences - 1),
+                  totalSec: Math.max(0, p.totalSec - dur),
+                };
+              }
+              if (p.id === to) {
+                return {
+                  ...p,
+                  occurrences: p.occurrences + 1,
+                  totalSec: p.totalSec + dur,
+                  lastSeen: Math.max(p.lastSeen, ev.end),
+                  peakExcessDb: Math.max(p.peakExcessDb, ev.peakExcessDb),
+                };
+              }
+              return p;
+            });
+            return {
+              ...w,
+              profiles,
+              unknownCounter: counter,
+              events: w.events.map((e) => (e.id === eventId ? { ...e, profileId: to, verified: true } : e)),
+            };
+          });
+        },
+        removeEvent: (eventId) => {
+          patchWs((w) => {
+            const ev = w.events.find((e) => e.id === eventId);
+            if (!ev) return w;
+            void deleteSnippets(ev.snippetId ? [ev.snippetId] : []);
+            const dur = (ev.end - ev.start) / 1000;
+            return {
+              ...w,
+              events: w.events.filter((e) => e.id !== eventId),
+              profiles: w.profiles.map((p) =>
+                p.id === ev.profileId
+                  ? {
+                      ...p,
+                      occurrences: Math.max(0, p.occurrences - 1),
+                      totalSec: Math.max(0, p.totalSec - dur),
+                    }
+                  : p,
+              ),
+            };
+          });
+        },
+        verifyEvent: (eventId, verified) => {
+          patchWs((w) => ({
+            ...w,
+            events: w.events.map((e) => (e.id === eventId ? { ...e, verified } : e)),
+          }));
         },
 
         goLive: () => {

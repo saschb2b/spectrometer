@@ -53,3 +53,33 @@ room is doing.** We took patterns from products that already solved parts of tha
   resample). On Windows the shared-mode format and "audio enhancements" of the device apply, so the start
   screen tells users to set 48 kHz and disable enhancements.
 - **The OS input volume** applies digital gain on the UMIK-1, so it should stay fixed once calibrated.
+
+## The Lab: organising and inspecting sources
+
+The live dashboard answers "what is happening now". The Lab answers "what is this sound, when does it
+happen, how bad is it, and is the grouping right?" It is a separate view (`#lab`, key **L**), and
+listening continues while it is open.
+
+| Source                              | Pattern                                                                                                                       | How it shows up in the Lab                                                                                                                                              |
+| ----------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Kaleidoscope Pro (cluster analysis) | Clusters with a distance to the cluster centre; review typical examples first and outliers last; name a whole cluster at once | The occurrence gallery sorts by typicality (similarity to the source's fingerprint): "Most typical", "Unusual first"                                                    |
+| Arbimon pattern matching            | A grid of spectrogram thumbnails with play buttons; mark each present or absent                                               | Thumbnail cards rendered from each event's audio, with play as recorded or isolated, and a ✓ / ✗ verdict per card                                                       |
+| BirdNET review                      | Review by score, or shuffled to avoid bias                                                                                    | "Newest" and "Shuffle" orders, plus a "x of n reviewed" progress count                                                                                                  |
+| Google / Apple Photos people        | "Same or different?", remove a photo from a person, merge people                                                              | "Same sound?" duplicate suggestions with overlaid fingerprints; "Not this source → move to … / new source / remove". Every change can be undone (Google's merge cannot) |
+| Edge Impulse data explorer          | 2D map of samples coloured by label                                                                                           | Sound map: each event projected by its fingerprint (PCA). It is secondary, below the table, never the default view                                                      |
+| Raven Pro                           | A selection table with measurements                                                                                           | Sortable sources table (events, total time with on-time, peak, last heard)                                                                                              |
+| Noise compliance reports            | Events by hour of day, heat maps, duty cycle                                                                                  | Weekday × hour heat map, typical run, typical gap, on-time %, and a plain-language summary                                                                              |
+
+Principles specific to the Lab:
+
+1. **Lead with a sentence, not numbers.** For example: "Tonal hum at 49 Hz, 98 Hz, typically +57 dB
+   above the quiet room, on about 42 % of the time, mostly 22:00–06:00."
+2. **Say "typical" or "unusual", not confidence scores.** Non-experts should not have to interpret
+   percentages.
+3. **Undo instead of confirm** for organising actions (move, remove, merge). Only deleting a whole source
+   asks first.
+4. **Keyboard review** in the gallery: ←/→, **Y** (belongs), **N** (not this source).
+5. **Show spread, not just the mean.** The fingerprint draws the 10–90 % band across events. A wide band
+   is the visual hint that a source mixes two sounds.
+6. **Same colour rules as the dashboard.** The source colour appears only as its identity (dot, lines,
+   heat map hue); everything else is neutral.
