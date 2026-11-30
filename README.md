@@ -20,9 +20,12 @@ have no mic at hand)
   door) become sources, each with a fingerprint: excess per 1/12 octave, plus tonal components such as
   49 Hz and 98 Hz for hums, or duration for short sounds. Name a source once and later occurrences are
   recognised live, even when several sources overlap.
-- **Listen back.** Every detection keeps a few seconds of audio. Play it as recorded, or isolated (only
-  that source's frequencies, with the room's normal noise removed), before you name it or the next
-  morning. A night timeline shows what happened hour by hour.
+- **Listen back.** Every detection keeps a few seconds of audio. Its spectrogram is the player: click
+  anywhere to play from there, drag to scrub, and watch the playhead run across the detected sound.
+  Switch between as recorded and isolated (the room's own noise and other running machines removed,
+  learned from the quiet moments around the event) without losing your place. A docked player follows
+  you across views and downloads either version as WAV. A night timeline
+  shows what happened hour by hour.
 - **Isolate.** Fade everything outside one source's frequency footprint to see only that sound.
 - **Record and review.** Live and review are one timeline (scroll back, Space to return). Record a time
   frame or save the last 10/30/60 s as a 32-bit float WAV.
@@ -73,6 +76,7 @@ npm install
 npm run dev          # http://localhost:3000
 npm run check        # typecheck, lint, format, unit tests
 npm run trace        # detector timeline on the synthetic demo apartment
+npm run bench:isolate # isolation quality on synthetic mixtures
 npm run build        # static export to out/
 npm run screenshots  # e2e smoke test + regenerate docs/screenshots (after build)
 ```

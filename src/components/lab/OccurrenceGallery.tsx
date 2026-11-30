@@ -15,11 +15,10 @@ import CloseRoundedIcon from "@mui/icons-material/CloseRounded";
 import { tokens } from "@/app/theme";
 import { formatDuration } from "@/dsp/units";
 import { clockTime } from "@/lib/format";
-import { snippetThumbnail } from "@/lib/thumbnail";
 import { useStore, useWorkspace } from "@/state/store";
 import type { SoundEvent, SoundProfile } from "@/state/types";
-import { SnippetButtons } from "../SnippetButtons";
-import { SourceDot } from "../SourceDot";
+import { playEvent } from "@/lib/eventAudio";
+import { ClipPlayer } from "../audio/ClipPlayer";
 import { typicality } from "./summary";
 import { undoable } from "./undo";
 
@@ -53,6 +52,7 @@ export function OccurrenceGallery({ profile }: { profile: SoundProfile }) {
       const item = sorted[Math.min(focus, sorted.length - 1)] as (typeof sorted)[number] | undefined;
       if (ev.key === "ArrowRight") setFocus((f) => Math.min(sorted.length - 1, f + 1));
       else if (ev.key === "ArrowLeft") setFocus((f) => Math.max(0, f - 1));
+      else if (ev.key === " " && item) void playEvent(item.e, profile, ws);
       else if (ev.key.toLowerCase() === "y" && item) {
         useStore.getState().verifyEvent(item.e.id, true);
         setFocus((f) => Math.min(sorted.length - 1, f + 1));
@@ -89,7 +89,7 @@ export function OccurrenceGallery({ profile }: { profile: SoundProfile }) {
           <ToggleButton value="shuffle">Shuffle</ToggleButton>
         </ToggleButtonGroup>
         <Typography variant="caption" sx={{ color: "text.secondary", flex: 1 }}>
-          {reviewed} of {events.length} reviewed · ←/→ move · Y belongs · N not this source
+          {reviewed} of {events.length} reviewed · ←/→ move · Space play · Y belongs · N not this source
         </Typography>
       </Box>
       {events.length === 0 ? (
@@ -136,21 +136,8 @@ function OccurrenceCard({
   onFocus: () => void;
 }) {
   const ws = useWorkspace();
-  const colormap = useStore((s) => s.settings.colormap);
-  const [thumb, setThumb] = useState<string | null>(null);
   const [menu, setMenu] = useState<HTMLElement | null>(null);
   const others = ws.profiles.filter((p) => p.id !== profile.id && p.kind === profile.kind);
-
-  useEffect(() => {
-    if (!e.snippetId) return;
-    let alive = true;
-    void snippetThumbnail(e.snippetId, colormap).then((url) => {
-      if (alive) setThumb(url);
-    });
-    return () => {
-      alive = false;
-    };
-  }, [e.snippetId, colormap]);
 
   const label =
     typical === null ? null : typical >= 0.8 ? "Typical" : typical >= 0.6 ? "Somewhat unusual" : "Unusual";
@@ -160,35 +147,20 @@ function OccurrenceCard({
       onClick={onFocus}
       sx={{
         border: `1px solid ${focused ? tokens.borderStrong : tokens.border}`,
-        boxShadow: focused ? `0 0 0 1px ${tokens.accent}` : "none",
+        boxShadow: focused ? `0 0 0 1px ${tokens.textDim}` : "none",
         borderRadius: 2.5,
         overflow: "hidden",
         bgcolor: tokens.surface,
       }}
     >
-      <Box
-        sx={{
-          height: 84,
-          bgcolor: "#05070A",
-          display: "grid",
-          placeItems: "center",
-          backgroundImage: thumb ? `url(${thumb})` : "none",
-          backgroundSize: "100% 100%",
-          imageRendering: "auto",
-        }}
-      >
-        {!e.snippetId ? (
-          <Typography variant="caption" sx={{ color: "text.disabled" }}>
-            No audio kept
-          </Typography>
-        ) : null}
+      <Box sx={{ p: 0.75, pb: 0 }}>
+        <ClipPlayer event={e} profile={profile} height={96} />
       </Box>
       <Box sx={{ p: 1.25 }}>
         <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
           <Typography sx={{ fontFamily: tokens.mono, fontSize: 12, flex: 1 }} noWrap>
             {clockTime(e.start)} · {formatDuration((e.end - e.start) / 1000)}
           </Typography>
-          <SnippetButtons event={e} />
         </Box>
         <Box sx={{ display: "flex", alignItems: "center", gap: 0.5, mt: 0.5 }}>
           <Typography variant="caption" sx={{ color: "text.secondary", flex: 1 }} noWrap>
@@ -253,7 +225,6 @@ function OccurrenceCard({
             }}
             sx={{ gap: 1 }}
           >
-            <SourceDot color={o.color} />
             {o.name}
           </MenuItem>
         ))}

@@ -15,11 +15,13 @@ import Typography from "@mui/material/Typography";
 import { tokens } from "@/app/theme";
 import { formatDuration, formatHz } from "@/dsp/units";
 import { clockTime } from "@/lib/format";
-import { PROFILE_COLORS, useStore, useWorkspace } from "@/state/store";
+import { useStore, useWorkspace } from "@/state/store";
 import type { SoundProfile } from "@/state/types";
 import { SignatureBars } from "./SignatureBars";
-import { SnippetButtons } from "./SnippetButtons";
-import { SourceDot } from "./SourceDot";
+import { ClipPlayer } from "./audio/ClipPlayer";
+import { ColorPicker } from "./ColorPicker";
+import { PlayButton } from "./audio/PlayButton";
+import { playEvent } from "@/lib/eventAudio";
 
 const SUGGESTIONS = [
   "Fridge",
@@ -69,7 +71,6 @@ function SourceForm({ profile }: { profile: SoundProfile }) {
     <>
       <DialogContent sx={{ display: "flex", flexDirection: "column", gap: 2.5, pt: 3 }}>
         <Box sx={{ display: "flex", gap: 1.5, alignItems: "center" }}>
-          <SourceDot color={profile.color} size={12} />
           <Typography variant="h2" sx={{ flex: 1 }}>
             {profile.named ? profile.name : "Name this sound"}
           </Typography>
@@ -80,25 +81,11 @@ function SourceForm({ profile }: { profile: SoundProfile }) {
           </Typography>
         </Box>
         {latest ? (
-          <Box
-            sx={{
-              display: "flex",
-              alignItems: "center",
-              gap: 1,
-              px: 1.5,
-              py: 1,
-              borderRadius: 2,
-              border: `1px solid ${tokens.border}`,
-            }}
-          >
-            <Box sx={{ flex: 1, minWidth: 0 }}>
-              <Typography variant="body2">Listen before you name it</Typography>
-              <Typography variant="caption" sx={{ color: "text.secondary" }}>
-                Latest occurrence at {clockTime(latest.start)} · isolated keeps only this source&apos;s
-                frequencies
-              </Typography>
-            </Box>
-            <SnippetButtons event={latest} size="medium" />
+          <Box>
+            <Typography variant="overline" sx={{ color: "text.secondary" }}>
+              Listen before you name it · {clockTime(latest.start)}
+            </Typography>
+            <ClipPlayer event={latest} profile={profile} height={110} showMode />
           </Box>
         ) : null}
         <Box>
@@ -113,7 +100,7 @@ function SourceForm({ profile }: { profile: SoundProfile }) {
               border: `1px solid ${tokens.border}`,
             }}
           >
-            <SignatureBars signature={profile.signature} color={profile.color} height={64} />
+            <SignatureBars signature={profile.signature} height={64} />
             <Box sx={{ display: "flex", justifyContent: "space-between", mt: 0.5 }}>
               {["20", "100", "1k", "10k", "20k"].map((t) => (
                 <Typography key={t} sx={{ fontSize: 10, fontFamily: tokens.mono, color: "text.disabled" }}>
@@ -177,30 +164,12 @@ function SourceForm({ profile }: { profile: SoundProfile }) {
         </Box>
 
         <Box>
-          <Typography variant="overline" sx={{ color: "text.secondary" }}>
-            Colour
-          </Typography>
-          <Box sx={{ display: "flex", gap: 1 }}>
-            {PROFILE_COLORS.map((c) => (
-              <Box
-                key={c}
-                role="button"
-                aria-label={`Colour ${c}`}
-                onClick={() => {
-                  updateProfile(profile.id, { color: c });
-                }}
-                sx={{
-                  width: 22,
-                  height: 22,
-                  borderRadius: 1,
-                  bgcolor: c,
-                  cursor: "pointer",
-                  outline: profile.color === c ? "2px solid #fff" : "none",
-                  outlineOffset: 2,
-                }}
-              />
-            ))}
-          </Box>
+          <ColorPicker
+            value={profile.color}
+            onChange={(c) => {
+              updateProfile(profile.id, { color: c });
+            }}
+          />
         </Box>
 
         <Box sx={{ display: "flex", gap: 3, flexWrap: "wrap" }}>
@@ -241,7 +210,6 @@ function SourceForm({ profile }: { profile: SoundProfile }) {
           >
             {others.map((o) => (
               <MenuItem key={o.id} value={o.id}>
-                <Box sx={{ width: 10, height: 10, borderRadius: 0.5, bgcolor: o.color, mr: 1 }} />
                 {o.name}
               </MenuItem>
             ))}
@@ -286,7 +254,15 @@ function SourceForm({ profile }: { profile: SoundProfile }) {
                     <span>+{e.peakExcessDb.toFixed(0)} dB</span>
                     <span>{e.via === "new" ? "first seen" : `${Math.round(e.confidence * 100)}%`}</span>
                   </Box>
-                  <SnippetButtons event={e} />
+                  {e.snippetId ? (
+                    <PlayButton
+                      id={e.id}
+                      size={28}
+                      onPlay={() => {
+                        void playEvent(e, profile, ws);
+                      }}
+                    />
+                  ) : null}
                 </Box>
               ))}
             </Box>

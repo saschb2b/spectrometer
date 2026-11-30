@@ -83,7 +83,7 @@ export function NightTimeline({ onPick }: { onPick: (e: SoundEvent) => void }) {
         const x0 = Math.max(plotX, xOf(e.start));
         const x1 = Math.max(x0 + 2, xOf(e.end));
         ctx.globalAlpha = p.muted ? 0.35 : 1;
-        ctx.fillStyle = p.color;
+        ctx.fillStyle = e.id === highlight ? tokens.text : tokens.textDim;
         ctx.fillRect(x0, y + 4, x1 - x0, ROW_H - 8);
         if (e.id === highlight) {
           ctx.strokeStyle = tokens.text;

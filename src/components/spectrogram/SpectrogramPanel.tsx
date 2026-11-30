@@ -26,7 +26,6 @@ import { freqTicks, freqToPos, posToFreq, scaleIndex } from "@/lib/scales";
 import { getEngineIfReady, useStore } from "@/state/store";
 import type { FreqScale, SoundProfile } from "@/state/types";
 import { Kbd, Panel } from "../Panel";
-import { SourceDot } from "../SourceDot";
 import { DELTA_RANGE, SpectrogramGL } from "./SpectrogramGL";
 import { GUTTER_BOTTOM, GUTTER_LEFT, viewWindow } from "./view";
 
@@ -379,7 +378,6 @@ export function SpectrogramPanel() {
           {isolated ? (
             <Chip
               size="small"
-              icon={<SourceDot color={isolated.color} />}
               label={`Isolating ${isolated.name}`}
               onDelete={() => {
                 setIsolate(null);
@@ -732,7 +730,7 @@ function box(
   const nameW = ctx.measureText(o.label).width;
   ctx.font = `500 10.5px ${tokens.mono}`;
   const confW = conf ? ctx.measureText(conf).width + 6 : 0;
-  const tw = nameW + confW + 24;
+  const tw = nameW + confW + 14;
   const ty = Math.max(by0 - 20, 2);
   const lx = Math.max(bounds.x + 2, Math.min(bx0, bounds.x + bounds.w - tw - 2));
   ctx.fillStyle = "rgba(11,15,21,0.86)";
@@ -741,19 +739,15 @@ function box(
   ctx.strokeStyle = "rgba(148,163,184,0.22)";
   ctx.lineWidth = 1;
   ctx.stroke();
-  ctx.beginPath();
-  ctx.arc(lx + 9, ty + 8.5, 3, 0, Math.PI * 2);
-  ctx.fillStyle = o.dashed ? tokens.textDim : color;
-  ctx.fill();
   ctx.textBaseline = "middle";
   ctx.textAlign = "left";
   ctx.font = `600 11px var(--font-sans), system-ui`;
   ctx.fillStyle = tokens.text;
-  ctx.fillText(o.label, lx + 17, ty + 9);
+  ctx.fillText(o.label, lx + 7, ty + 9);
   if (conf) {
     ctx.font = `500 10.5px ${tokens.mono}`;
     ctx.fillStyle = tokens.textDim;
-    ctx.fillText(conf, lx + 17 + nameW + 6, ty + 9);
+    ctx.fillText(conf, lx + 7 + nameW + 6, ty + 9);
   }
   ctx.restore();
   return { x0: bx0, x1: bx1, y0: by0, y1: by1 };

@@ -8,8 +8,8 @@ import { formatDuration, formatHz } from "@/dsp/units";
 import { clockTime } from "@/lib/format";
 import { useStore, useWorkspace } from "@/state/store";
 import type { SoundEvent } from "@/state/types";
-import { SnippetButtons } from "../SnippetButtons";
-import { SourceDot } from "../SourceDot";
+import { PlayButton } from "../audio/PlayButton";
+import { playEvent } from "@/lib/eventAudio";
 import { NightTimeline } from "./NightTimeline";
 
 const VIA: Record<SoundEvent["via"], string> = {
@@ -86,7 +86,7 @@ export function ActivityList() {
                   }}
                   sx={{
                     display: "grid",
-                    gridTemplateColumns: "auto 1fr auto",
+                    gridTemplateColumns: "1fr auto",
                     columnGap: 1.25,
                     alignItems: "center",
                     py: 0.75,
@@ -99,7 +99,6 @@ export function ActivityList() {
                     opacity: p.muted ? 0.5 : 1,
                   }}
                 >
-                  <SourceDot color={p.color} />
                   <Box sx={{ minWidth: 0 }}>
                     <Box sx={{ display: "flex", gap: 1, alignItems: "baseline" }}>
                       <Typography sx={{ fontSize: 13, fontWeight: 600 }} noWrap>
@@ -120,7 +119,17 @@ export function ActivityList() {
                       {ev.freqHi > 0 ? ` · ${formatHz(ev.freqLo)}–${formatHz(ev.freqHi)}` : ""}
                     </Typography>
                   </Box>
-                  <SnippetButtons event={ev} />
+                  {ev.snippetId ? (
+                    <PlayButton
+                      id={ev.id}
+                      label={`Play ${p.name}`}
+                      onPlay={() => {
+                        void playEvent(ev, p, ws);
+                      }}
+                    />
+                  ) : (
+                    <span />
+                  )}
                 </Box>
               );
             })}

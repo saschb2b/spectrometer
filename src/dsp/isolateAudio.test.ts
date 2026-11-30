@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { BAND_COUNT, bandIndexForFreq } from "./bands";
-import { isolateAudio, normalize } from "./isolateAudio";
+import { isolateAudio, levelForListening, normalize } from "./isolateAudio";
+import { fridge, knocks, learnProfile, makeClip, score, techRoom, BENCH_SR } from "./isolationBench";
 
 const SR = 48000;
 
@@ -43,7 +44,7 @@ describe("isolateAudio", () => {
     const mix = hum.map((v, i) => v + whistle[i]);
     const signature = new Array<number>(BAND_COUNT).fill(0);
     signature[bandIndexForFreq(100)] = 40;
-    const y = isolateAudio(mix, SR, { signature });
+    const y = isolateAudio(mix, SR, { signature, tonal: [100] });
     expect(componentAmp(y, 100)).toBeGreaterThan(0.15);
     expect(componentAmp(y, 3000)).toBeLessThan(0.02);
   });
@@ -53,4 +54,57 @@ describe("isolateAudio", () => {
     expect(Math.max(...samples)).toBeCloseTo(Math.pow(10, -3 / 20), 2);
     expect(gainDb).toBeCloseTo(57, 0);
   });
+
+  it("levels the event, not the pre-roll", () => {
+    const x = new Float32Array(SR * 2);
+    for (let i = SR; i < 2 * SR; i++) x[i] = 0.001 * Math.sin((2 * Math.PI * 300 * i) / SR);
+    const y = levelForListening(x, SR, [1, 2]);
+    expect(rms(y, SR, 2 * SR)).toBeCloseTo(0.1, 2);
+  });
+});
+
+/** Quality floor measured on the isolation bench (see `npm run bench:isolate`). */
+describe("isolation quality", () => {
+  const f = learnProfile(() => fridge(1));
+  const k = learnProfile(() => knocks(3), 9, "short");
+  const run = (clip: ReturnType<typeof makeClip>, p: typeof f, kind: "sustained" | "short") =>
+    score(
+      isolateAudio(clip.mix, BENCH_SR, {
+        signature: p.profile.signature,
+        tonal: p.profile.tonal,
+        kind,
+        baselineBandDb: p.baseline?.bandDb ?? null,
+        mark: clip.mark,
+      }),
+      clip,
+    );
+
+  it("keeps a source that plays alone nearly untouched", () => {
+    const clip = makeClip({ target: fridge(5), seconds: 8, pre: 1.5 });
+    const r = run(clip, f, "sustained");
+    expect(r.sdr).toBeGreaterThan(27); // better than the unprocessed clip (25.8 dB)
+    expect(r.quiet).toBeLessThan(-12);
+  }, 60_000);
+
+  it("removes a machine that was already running before the event", () => {
+    const clip = makeClip({
+      target: fridge(5),
+      interferer: techRoom(6),
+      seconds: 8,
+      pre: 1.5,
+      interfererInPreRoll: true,
+    });
+    expect(run(clip, f, "sustained").sdr - score(clip.mix, clip).sdr).toBeGreaterThan(7);
+  }, 60_000);
+
+  it("pulls knocks out of a running fridge", () => {
+    const clip = makeClip({
+      target: knocks(7),
+      interferer: fridge(8),
+      seconds: 3,
+      pre: 1.5,
+      interfererInPreRoll: true,
+    });
+    expect(run(clip, k, "short").sdr - score(clip.mix, clip).sdr).toBeGreaterThan(11);
+  }, 60_000);
 });

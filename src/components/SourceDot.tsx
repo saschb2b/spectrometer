@@ -1,6 +1,6 @@
 import Box from "@mui/material/Box";
 
-/** A source's identity colour. The only place (with its bars/boxes) where source colours appear. */
+/** A source's colour as a legend key — only next to visualisations that encode sources by colour alone. */
 export function SourceDot({
   color,
   size = 8,

@@ -6,6 +6,7 @@ import Snackbar from "@mui/material/Snackbar";
 import { HISTORY_ROWS } from "@/audio/history";
 import { gridIndexOf } from "@/dsp/logGrid";
 import { getEngineIfReady, useStore } from "@/state/store";
+import { NowPlayingBar } from "./audio/NowPlayingBar";
 import { EventLane } from "./EventLane";
 import { Lab } from "./lab/Lab";
 import { LevelPanel } from "./LevelPanel";
@@ -190,6 +191,7 @@ export function Dashboard() {
         </Box>
         <Sidebar />
       </Box>
+      <NowPlayingBar />
       <SettingsDrawer />
       <SourceDialog />
       <Snackbar

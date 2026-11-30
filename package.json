@@ -21,7 +21,9 @@
     "test:watch": "vitest",
     "check": "npm run typecheck && npm run lint && npm run format:check && npm run test",
     "screenshots": "node scripts/screenshots.mjs",
-    "trace": "vitest run -c vitest.trace.config.ts"
+    "trace": "vitest run -c vitest.trace.config.ts",
+    "bench:isolate": "vitest run -c vitest.bench.config.ts scripts/isolation-bench.ts",
+    "isolate:file": "vitest run -c vitest.bench.config.ts scripts/isolate-file.ts"
   },
   "dependencies": {
     "@emotion/cache": "^11.14.0",

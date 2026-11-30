@@ -11,8 +11,7 @@ import { signatureSimilarity } from "@/dsp/detector";
 import { formatHz } from "@/dsp/units";
 import { useStore, useWorkspace } from "@/state/store";
 import type { SoundProfile } from "@/state/types";
-import { SnippetButtons } from "../SnippetButtons";
-import { SourceDot } from "../SourceDot";
+import { ClipPlayer } from "../audio/ClipPlayer";
 import { FingerprintChart } from "./FingerprintChart";
 import { LabSection } from "./LabSection";
 import { describeSource, similarityWord, sourceStats } from "./summary";
@@ -55,7 +54,6 @@ export function Compare({ profile }: { profile: SoundProfile }) {
         >
           {candidates.map(({ p, s }) => (
             <MenuItem key={p.id} value={p.id} sx={{ gap: 1 }}>
-              <SourceDot color={p.color} />
               {p.name}
               <Typography
                 component="span"
@@ -84,8 +82,8 @@ export function Compare({ profile }: { profile: SoundProfile }) {
           height={200}
           tonal={shared}
           series={[
-            { label: profile.name, values: profile.signature, color: profile.color },
-            { label: o.name, values: o.signature, color: o.color, dashed: true },
+            { label: profile.name, values: profile.signature, color: tokens.text },
+            { label: o.name, values: o.signature, color: tokens.textDim, dashed: true },
           ]}
         />
         <Typography variant="caption" sx={{ color: "text.secondary", display: "block", mt: 1 }}>
@@ -127,15 +125,14 @@ function Side({ profile }: { profile: SoundProfile }) {
   return (
     <Box sx={{ p: 1.5, border: `1px solid ${tokens.border}`, borderRadius: 2.5 }}>
       <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
-        <SourceDot color={profile.color} />
         <Typography sx={{ fontWeight: 600, flex: 1 }} noWrap>
           {profile.name}
         </Typography>
-        {sample ? <SnippetButtons event={sample} /> : null}
       </Box>
-      <Typography variant="body2" sx={{ color: "text.secondary", mt: 0.75, lineHeight: 1.5 }}>
+      <Typography variant="body2" sx={{ color: "text.secondary", mt: 0.75, mb: 1.25, lineHeight: 1.5 }}>
         {describeSource(profile, sourceStats(events))}
       </Typography>
+      {sample ? <ClipPlayer event={sample} profile={profile} height={88} /> : null}
     </Box>
   );
 }

@@ -10,7 +10,6 @@ import { timeAgo } from "@/lib/format";
 import { useNow } from "@/lib/useNow";
 import { useStore, useWorkspace } from "@/state/store";
 import type { SoundProfile } from "@/state/types";
-import { SourceDot } from "../SourceDot";
 import { FingerprintChart } from "./FingerprintChart";
 import { LabSection } from "./LabSection";
 import { SoundMap } from "./SoundMap";
@@ -79,14 +78,12 @@ export function Overview() {
             {suggestions.map((s) => (
               <Box key={s.key} sx={{ p: 1.5, border: `1px solid ${tokens.border}`, borderRadius: 2.5 }}>
                 <Box sx={{ display: "flex", alignItems: "center", gap: 1, mb: 1 }}>
-                  <SourceDot color={s.a.color} />
                   <Typography sx={{ fontWeight: 600, fontSize: 13.5 }} noWrap>
                     {s.a.name}
                   </Typography>
                   <Typography variant="caption" sx={{ color: "text.secondary" }}>
                     &amp;
                   </Typography>
-                  <SourceDot color={s.b.color} />
                   <Typography sx={{ fontWeight: 600, fontSize: 13.5, flex: 1 }} noWrap>
                     {s.b.name}
                   </Typography>
@@ -97,8 +94,8 @@ export function Overview() {
                 <FingerprintChart
                   height={90}
                   series={[
-                    { label: s.a.name, values: s.a.signature, color: s.a.color },
-                    { label: s.b.name, values: s.b.signature, color: s.b.color, dashed: true },
+                    { label: s.a.name, values: s.a.signature, color: tokens.text },
+                    { label: s.b.name, values: s.b.signature, color: tokens.textDim, dashed: true },
                   ]}
                 />
                 <Box sx={{ display: "flex", gap: 1, mt: 1, justifyContent: "flex-end" }}>
@@ -209,7 +206,6 @@ function SourceRow({ p, now }: { p: SoundProfile; now: number }) {
     >
       <Box component="td" sx={{ ...cell, textAlign: "left" }}>
         <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
-          <SourceDot color={p.color} />
           <Typography sx={{ fontWeight: 600, fontSize: 13 }} noWrap>
             {p.name}
           </Typography>

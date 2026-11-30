@@ -11,16 +11,13 @@ import { tokens } from "@/app/theme";
 import { useStore, useWorkspace } from "@/state/store";
 import { CATEGORY_LABELS, type SoundProfile, type SourceCategory } from "@/state/types";
 import { SignatureBars } from "../SignatureBars";
-import { SourceDot } from "../SourceDot";
 
 /** Left column of the Lab: every source, grouped — unnamed ones first, then by category. */
 export function Library() {
   const ws = useWorkspace();
   const selected = useStore((s) => s.labProfileId);
   const openInLab = useStore((s) => s.openInLab);
-  const tick = useStore((s) => s.tick);
   const [query, setQuery] = useState("");
-  const live = new Set((tick?.live ?? []).map((d) => d.profileId));
   const q = query.trim().toLowerCase();
   const matches = ws.profiles.filter((p) => !q || p.name.toLowerCase().includes(q));
   const groups: { title: string; items: SoundProfile[] }[] = [];
@@ -93,7 +90,6 @@ export function Library() {
                     openInLab(p.id);
                   }}
                 >
-                  <SourceDot color={p.color} live={live.has(p.id)} />
                   <Box sx={{ flex: 1, minWidth: 0 }}>
                     <Box sx={{ display: "flex", alignItems: "baseline", gap: 1 }}>
                       <Typography sx={{ fontSize: 13.5, fontWeight: 600, flex: 1, minWidth: 0 }} noWrap>
@@ -104,7 +100,7 @@ export function Library() {
                       </Typography>
                     </Box>
                     <Box sx={{ mt: 0.5, opacity: 0.8 }}>
-                      <SignatureBars signature={p.signature} color={p.color} height={12} />
+                      <SignatureBars signature={p.signature} height={12} />
                     </Box>
                   </Box>
                 </Item>
@@ -148,7 +144,6 @@ function Item({
         borderRadius: 2,
         cursor: "pointer",
         bgcolor: active ? tokens.surfaceHover : "transparent",
-        boxShadow: active ? `inset 2px 0 0 ${tokens.accent}` : "none",
         "&:hover": { bgcolor: tokens.surfaceHover },
         outline: "none",
         "&:focus-visible": { boxShadow: `0 0 0 2px ${tokens.accent}` },

@@ -1,6 +1,5 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
 import IconButton from "@mui/material/IconButton";
@@ -8,11 +7,12 @@ import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
 import DeleteOutlineRoundedIcon from "@mui/icons-material/DeleteOutlineRounded";
 import DownloadRoundedIcon from "@mui/icons-material/DownloadRounded";
-import PauseRoundedIcon from "@mui/icons-material/PauseRounded";
-import PlayArrowRoundedIcon from "@mui/icons-material/PlayArrowRounded";
 import { tokens } from "@/app/theme";
 import { formatDuration } from "@/dsp/units";
+import { levelForListening } from "@/dsp/isolateAudio";
 import { encodeWav } from "@/dsp/wav";
+import { player } from "@/lib/player";
+import { PlayButton } from "../audio/PlayButton";
 import { clockTime } from "@/lib/format";
 import { useStore } from "@/state/store";
 import type { Clip } from "@/state/types";
@@ -27,31 +27,14 @@ export function ClipsList() {
   const running = useStore((s) => s.stream !== null);
   const saveLast = useStore((s) => s.saveLastSeconds);
   const deleteClip = useStore((s) => s.deleteClip);
-  const [playing, setPlaying] = useState<string | null>(null);
-  const audio = useRef<HTMLAudioElement | null>(null);
-
-  useEffect(
-    () => () => {
-      audio.current?.pause();
-    },
-    [],
-  );
-
   const play = (c: Clip) => {
-    audio.current?.pause();
-    if (playing === c.id) {
-      setPlaying(null);
-      return;
-    }
-    const url = clipUrl(c);
-    const a = new Audio(url);
-    a.onended = () => {
-      setPlaying(null);
-      URL.revokeObjectURL(url);
-    };
-    void a.play();
-    audio.current = a;
-    setPlaying(c.id);
+    void player.open(c.id, { label: c.name, color: tokens.textDim, canIsolate: false }, () =>
+      Promise.resolve({
+        samples: levelForListening(c.samples, c.sampleRate, null),
+        sampleRate: c.sampleRate,
+        raw: c.samples,
+      }),
+    );
   };
 
   const download = (c: Clip) => {
@@ -101,18 +84,13 @@ export function ClipsList() {
             border: `1px solid ${tokens.border}`,
           }}
         >
-          <IconButton
-            onClick={() => {
+          <PlayButton
+            id={c.id}
+            label={`Play ${c.name}`}
+            onPlay={() => {
               play(c);
             }}
-            sx={{ bgcolor: tokens.surfaceHover }}
-          >
-            {playing === c.id ? (
-              <PauseRoundedIcon fontSize="small" />
-            ) : (
-              <PlayArrowRoundedIcon fontSize="small" />
-            )}
-          </IconButton>
+          />
           <Box sx={{ flex: 1, minWidth: 0 }}>
             <Typography sx={{ fontSize: 13, fontWeight: 600 }} noWrap>
               {c.name}

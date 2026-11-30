@@ -6,7 +6,6 @@ import Typography from "@mui/material/Typography";
 import { tokens } from "@/app/theme";
 import { formatDuration, formatHz } from "@/dsp/units";
 import { useStore, useWorkspace } from "@/state/store";
-import { SourceDot } from "../SourceDot";
 
 function confidenceWord(c: number): string {
   if (c >= 0.85) return "Very likely";
@@ -58,7 +57,7 @@ export function NowHearing() {
                 }}
                 sx={{
                   display: "grid",
-                  gridTemplateColumns: "auto 1fr auto",
+                  gridTemplateColumns: "1fr auto",
                   columnGap: 1.25,
                   alignItems: "center",
                   py: 1,
@@ -68,14 +67,12 @@ export function NowHearing() {
                   opacity: p?.muted ? 0.5 : 1,
                 }}
               >
-                <SourceDot color={p?.color ?? tokens.textDim} live />
                 <Typography sx={{ fontWeight: 600, fontSize: 13.5 }} noWrap>
                   {title}
                 </Typography>
                 <Typography sx={{ fontFamily: tokens.mono, fontSize: 12, color: "text.secondary" }}>
                   {formatDuration(duration)}
                 </Typography>
-                <span />
                 <Typography variant="caption" sx={{ color: "text.secondary" }} noWrap>
                   {detail}
                   {d.freqHi > 0 ? ` · ${formatHz(d.freqLo)}–${formatHz(d.freqHi)}` : ""}

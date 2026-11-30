@@ -81,5 +81,6 @@ Principles specific to the Lab:
 4. **Keyboard review** in the gallery: ←/→, **Y** (belongs), **N** (not this source).
 5. **Show spread, not just the mean.** The fingerprint draws the 10–90 % band across events. A wide band
    is the visual hint that a source mixes two sounds.
-6. **Same colour rules as the dashboard.** The source colour appears only as its identity (dot, lines,
-   heat map hue); everything else is neutral.
+6. **Same colour rules as the dashboard.** Source colours only where several sources share one
+   visualisation without per-mark labels (the sound map, with a legend). Lists, headers, single-source
+   charts and two-source overlays (solid vs. dashed) are neutral.

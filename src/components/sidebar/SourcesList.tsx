@@ -14,7 +14,6 @@ import { useNow } from "@/lib/useNow";
 import { useStore, useWorkspace } from "@/state/store";
 import type { SoundProfile } from "@/state/types";
 import { SignatureBars } from "../SignatureBars";
-import { SourceDot } from "../SourceDot";
 
 /** Gallery of learned sources: unnamed ones first (they need attention), then by recency. */
 export function SourcesList() {
@@ -89,7 +88,6 @@ function SourceRow({ profile: p, active, now }: { profile: SoundProfile; active:
       }}
     >
       <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
-        <SourceDot color={p.color} live={active} />
         <Typography sx={{ fontWeight: 600, fontSize: 13.5, flex: 1, minWidth: 0 }} noWrap>
           {p.name}
         </Typography>
@@ -99,7 +97,7 @@ function SourceRow({ profile: p, active, now }: { profile: SoundProfile; active:
         {p.muted ? <VolumeOffRoundedIcon sx={{ fontSize: 15, color: "text.disabled" }} /> : null}
       </Box>
       <Box sx={{ my: 0.75, pl: 2 }}>
-        <SignatureBars signature={p.signature} color={p.color} height={20} />
+        <SignatureBars signature={p.signature} height={20} />
       </Box>
       <Box sx={{ display: "flex", alignItems: "center", gap: 0.5, pl: 2 }}>
         <Typography variant="caption" sx={{ color: "text.secondary", flex: 1, minWidth: 0 }} noWrap>

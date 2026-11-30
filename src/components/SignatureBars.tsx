@@ -4,11 +4,11 @@ import { BAND_CENTERS, BAND_COUNT } from "@/dsp/bands";
 /** Compact fingerprint: the source's excess over baseline per 1/12-octave band (20 Hz – 20 kHz). */
 export function SignatureBars({
   signature,
-  color,
+  color = "rgba(203,213,225,0.6)",
   height = 28,
 }: {
   signature: number[];
-  color: string;
+  color?: string;
   height?: number;
 }) {
   const first = BAND_CENTERS.findIndex((f) => f >= 20);

@@ -13,10 +13,11 @@ import { tokens } from "@/app/theme";
 import { formatDuration, formatHz } from "@/dsp/units";
 import { timeAgo } from "@/lib/format";
 import { useNow } from "@/lib/useNow";
-import { PROFILE_COLORS, useStore, useWorkspace } from "@/state/store";
+import { useStore, useWorkspace } from "@/state/store";
 import { CATEGORY_LABELS, type SoundProfile, type SourceCategory } from "@/state/types";
-import { SnippetButtons } from "../SnippetButtons";
-import { SourceDot } from "../SourceDot";
+import { ClipPlayer } from "../audio/ClipPlayer";
+import { ColorPicker } from "../ColorPicker";
+import { clockTime } from "@/lib/format";
 import { Compare } from "./Compare";
 import { FingerprintChart } from "./FingerprintChart";
 import { LabSection } from "./LabSection";
@@ -68,7 +69,6 @@ function Header({ profile: p }: { profile: SoundProfile }) {
   return (
     <Box sx={{ px: { xs: 2, md: 3 }, pt: 2.5, pb: 2, display: "flex", flexDirection: "column", gap: 1.5 }}>
       <Box sx={{ display: "flex", alignItems: "center", gap: 1.5, flexWrap: "wrap" }}>
-        <SourceDot color={p.color} size={12} />
         <TextField
           key={p.id}
           variant="standard"
@@ -104,27 +104,6 @@ function Header({ profile: p }: { profile: SoundProfile }) {
             </MenuItem>
           ))}
         </TextField>
-        <Box sx={{ display: "flex", gap: 0.5 }}>
-          {PROFILE_COLORS.slice(0, 8).map((c) => (
-            <Box
-              key={c}
-              role="button"
-              aria-label={`Colour ${c}`}
-              onClick={() => {
-                updateProfile(p.id, { color: c });
-              }}
-              sx={{
-                width: 14,
-                height: 14,
-                borderRadius: "50%",
-                bgcolor: c,
-                cursor: "pointer",
-                outline: p.color === c ? `2px solid ${tokens.text}` : "none",
-                outlineOffset: 2,
-              }}
-            />
-          ))}
-        </Box>
       </Box>
       <Box sx={{ display: "flex", gap: 1, flexWrap: "wrap" }}>
         <Tooltip title="Switch to the live view with only this source's frequencies visible">
@@ -157,6 +136,12 @@ function Header({ profile: p }: { profile: SoundProfile }) {
         >
           {p.learn ? "Freeze fingerprint" : "Keep learning"}
         </Button>
+        <ColorPicker
+          value={p.color}
+          onChange={(c) => {
+            updateProfile(p.id, { color: c });
+          }}
+        />
         <Box sx={{ flex: 1 }} />
         <Button
           color="error"
@@ -197,17 +182,20 @@ function OverviewTab({ profile: p }: { profile: SoundProfile }) {
 
   return (
     <Box sx={{ display: "flex", flexDirection: "column", gap: 2 }}>
-      <Box sx={{ display: "flex", alignItems: "center", gap: 2 }}>
-        <Typography sx={{ fontSize: 15, lineHeight: 1.6, flex: 1 }}>{describeSource(p, stats)}</Typography>
-        {sample ? (
-          <Box sx={{ display: "flex", alignItems: "center", gap: 0.5 }}>
-            <Typography variant="caption" sx={{ color: "text.secondary" }}>
-              Listen
-            </Typography>
-            <SnippetButtons event={sample} size="medium" />
-          </Box>
-        ) : null}
-      </Box>
+      <Typography sx={{ fontSize: 15, lineHeight: 1.6 }}>{describeSource(p, stats)}</Typography>
+
+      {sample ? (
+        <LabSection
+          title="Listen"
+          hint={`Latest occurrence · ${clockTime(sample.start)} · click anywhere on the clip to play from there; the bright part is the detected sound.`}
+        >
+          <ClipPlayer event={sample} profile={p} height={132} showMode />
+        </LabSection>
+      ) : (
+        <Typography variant="body2" sx={{ color: "text.secondary" }}>
+          No audio kept for this source yet — it is recorded automatically the next time it is detected.
+        </Typography>
+      )}
 
       <Box
         sx={{
@@ -249,7 +237,9 @@ function OverviewTab({ profile: p }: { profile: SoundProfile }) {
       >
         <FingerprintChart
           tonal={p.tonal}
-          series={[{ label: p.name, values: p.signature, color: p.color, lo: spread?.lo, hi: spread?.hi }]}
+          series={[
+            { label: p.name, values: p.signature, color: tokens.text, lo: spread?.lo, hi: spread?.hi },
+          ]}
         />
         {p.tonal.length > 0 ? (
           <Typography variant="caption" sx={{ color: "text.secondary", display: "block", mt: 1 }}>
@@ -260,7 +250,7 @@ function OverviewTab({ profile: p }: { profile: SoundProfile }) {
 
       <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", lg: "3fr 2fr" }, gap: 2 }}>
         <LabSection title="When it happens" hint="Events per weekday and hour, local time.">
-          <WeekHeatmap matrix={stats.matrix} color={p.color} />
+          <WeekHeatmap matrix={stats.matrix} color={tokens.text} />
         </LabSection>
         <LabSection title="Notes" hint="Where it comes from, who you talked to, what you tried.">
           <TextField

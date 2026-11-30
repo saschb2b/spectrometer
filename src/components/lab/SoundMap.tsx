@@ -9,6 +9,7 @@ import { fitCanvas } from "@/lib/canvas";
 import { clockTime } from "@/lib/format";
 import { decodeSignature } from "@/lib/sigCodec";
 import { useStore, useWorkspace } from "@/state/store";
+import { SourceDot } from "../SourceDot";
 
 /**
  * Every event's fingerprint projected to 2D (principal components). Events of one source should
@@ -99,6 +100,18 @@ export function SoundMap({ height = 280 }: { height?: number }) {
         }}
         sx={{ width: "100%", height, display: "block", borderRadius: 2 }}
       />
+      <Box sx={{ display: "flex", flexWrap: "wrap", columnGap: 2, rowGap: 0.5, mt: 1 }}>
+        {ws.profiles
+          .filter((p) => events.some((e) => e.profileId === p.id))
+          .map((p) => (
+            <Box key={p.id} sx={{ display: "flex", alignItems: "center", gap: 0.75 }}>
+              <SourceDot color={p.color} />
+              <Typography variant="caption" sx={{ color: "text.secondary" }}>
+                {p.name}
+              </Typography>
+            </Box>
+          ))}
+      </Box>
       <Typography variant="caption" sx={{ color: "text.secondary", display: "block", mt: 0.75 }}>
         {hoverText ??
           `${events.length} events by fingerprint · close dots sound alike · axes explain ${Math.round(projection.explained * 100)} % of the variation`}

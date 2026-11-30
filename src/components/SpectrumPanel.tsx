@@ -7,7 +7,7 @@ import Typography from "@mui/material/Typography";
 import { tokens } from "@/app/theme";
 import { LOG_GRID_SIZE, gridFreqAt, gridIndexOf } from "@/dsp/logGrid";
 import { formatHz, formatHzShort, freqToNote } from "@/dsp/units";
-import { fitCanvas, hexAlpha, startLoop } from "@/lib/canvas";
+import { fitCanvas, startLoop } from "@/lib/canvas";
 import { footprintMask } from "@/lib/isolate";
 import { hover, spectrumUnit } from "@/lib/format";
 import { freqTicks, freqToPos, posToFreq } from "@/lib/scales";
@@ -83,7 +83,7 @@ export function SpectrumPanel() {
           maskSig = iso.signature;
           mask = footprintMask(iso.signature, fMax);
         }
-        ctx.fillStyle = hexAlpha(iso.color, 0.13);
+        ctx.fillStyle = "rgba(230,234,242,0.07)";
         const cols = Math.round(r.w / 2);
         for (let i = 0; i < cols; i++) {
           const f = posToFreq(i / cols, set.freqScale, fMin, fMax);

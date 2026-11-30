@@ -19,6 +19,8 @@ There is no backend. Audio never leaves the browser.
 | `npm run check`                       | **The gate:** typecheck + ESLint (0 warnings) + Prettier check + unit tests      |
 | `npm test`                            | Vitest unit tests (`src/**/*.test.ts`, node environment)                         |
 | `npm run trace`                       | Prints the detector's timeline vs. ground truth for the synthetic demo apartment |
+| `npm run bench:isolate`               | Isolation quality (SDR) on synthetic mixtures with known parts                   |
+| `npm run isolate:file`                | Isolate a real WAV (`INPUT=… OUTDIR=…`), prints before/after levels              |
 | `npm run build`                       | Static export to `out/` (set `NEXT_PUBLIC_BASE_PATH=/spectrometer` for Pages)    |
 | `npm run screenshots`                 | E2E smoke test on `out/` + regenerates `docs/screenshots/*.png` (needs a build)  |
 | `npm run lint:fix` / `npm run format` | Auto-fix lint / format                                                           |
@@ -116,8 +118,15 @@ read `useStore.getState()` and `engine.history` inside `requestAnimationFrame`.
 **Audio snippets:** for every occurrence the engine cuts ~1.5 s before to 1 s after the event (long
 events: their last ~9 s) from its 60 s raw ring (`AudioEngine.flushSnippets`). The store keeps them in
 IndexedDB for the microphone workspace (`src/state/snippets.ts`, 12 per source, 400 in total). "Play
-isolated" re-synthesises a snippet with only the source's footprint and the baseline noise gated out
-(`src/dsp/isolateAudio.ts`, STFT masking).
+isolated" (`src/dsp/isolateAudio.ts`) learns a noise profile per frequency from the clip's own quiet
+part (or the baseline), estimates gains with OM-LSA (Ephraim–Malah log-spectral amplitude with
+decision-directed SNR and presence probability, Cohen & Berdugo 2001) with limited reduction, applies a
+soft source footprint, and tone handling: long windows for hums (own tones kept, foreign tones cut),
+21 ms windows for short sounds. Sources overlapping in time are passed as `others`. Quality is measured,
+not guessed: `npm run bench:isolate` prints SDR per scenario (`src/dsp/isolationBench.ts`), and
+`src/dsp/isolateAudio.test.ts` holds the floor. For real recordings: `INPUT=clip.wav OUTDIR=dir npm run
+isolate:file` (finds the sound automatically and prints noise reduction numbers). Harmonic/percussive
+splitting exists (`hpss`) but is off: it lost on the bench.
 
 When tuning: change one thing, run `npm run trace`, and compare against the printed ground truth. Then
 run `npm test`. `src/dsp/detector.test.ts` encodes the behaviour the product depends on.
@@ -144,18 +153,24 @@ so a human can test with hardware.
 
 - MUI `sx` with tokens from `src/app/theme.ts` (`tokens.*`). Dark-only UI. Monospace (`tokens.mono`)
   and tabular numbers for readouts. Always show units.
-- **Colour** (Material colour roles). Surfaces, text and controls are neutral graphite. `tokens.accent`
-  marks the one primary action in a context and selected state. Source colours identify sources and
-  appear only as their dot (`SourceDot`), fingerprint bars, spectrogram boxes and timeline marks,
-  never as card or tile fills. `live`/`warn`/`danger` mean status only (listening, recording, over
-  baseline, warnings). No gradients or tinted panels for decoration. If a colour does not guide the
-  eye to something important, group something, or encode data, leave it out.
+- **Colour** (Material colour roles). Surfaces, text, controls, lists and single-source charts are
+  neutral graphite. `tokens.accent` marks the one primary action in a context and selected toggles;
+  selected list items get a neutral highlight, never a coloured border. **Source colours** exist only
+  where several sources share one visualisation without a label on every mark: spectrogram boxes,
+  event-lane bars and the sound map (with a legend). No colour dots next to names: the name already
+  identifies the source. Two-source overlays use solid vs. dashed, not hues. `live`/`warn`/`danger`
+  mean status only (listening, recording, over baseline, warnings). No gradients or tinted panels for
+  decoration. If a colour does not guide the eye to something important, group something, or encode
+  data that has no other label, leave it out.
 - Canvas drawing: size with `fitCanvas`, loop with `startLoop`. Share pointer state via `hover`
   (`src/lib/format.ts`).
 - State: add actions to `src/state/store.ts`. Components select narrow slices (`useStore((s) => s.x)`).
 - Imports use `@/…`. Type-only imports use inline `type`.
 - Keep the README concise. If the UI changes visibly, regenerate screenshots with `npm run screenshots`.
 - UX direction and rationale: `docs/ux-research.md` (live dashboard and Lab).
+- Audio playback goes through the single global player (`src/lib/player.ts`, `playEvent` in
+  `src/lib/eventAudio.ts`). UI: `ClipPlayer` (spectrogram scrubber), `PlayButton` (progress ring for
+  rows), `NowPlayingBar` (docked transport). Don't create `Audio` elements in components.
 - Lab edits that change data (move/remove/merge) go through `undoable()` (`src/components/lab/undo.tsx`).
   Events carry a compact fingerprint (`sig`, `src/lib/sigCodec.ts`) used for typicality, spread and the
   sound map; keep it when creating events.
