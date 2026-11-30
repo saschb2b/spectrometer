@@ -1,0 +1,135 @@
+# AGENTS.md
+
+Guide for coding agents (and humans) working on this repository. Read it fully before changing code.
+
+## What this is
+
+A browser-only, static (GitHub Pages) audio spectrometer. A measurement microphone (miniDSP UMIK-1 or
+any input) is analysed live. The app captures a **baseline** of the quiet room, then **detects, isolates
+and labels** recurring sounds (fridge, machine-room hum, …). It is face recognition for sound: unknown
+sounds become clusters, the user names them, and later occurrences are recognised live.
+
+There is no backend. Audio never leaves the browser.
+
+## Commands
+
+| Command                               | What it does                                                                     |
+| ------------------------------------- | -------------------------------------------------------------------------------- |
+| `npm run dev`                         | Dev server on http://localhost:3000 (`.claude/launch.json` → `dev`)              |
+| `npm run check`                       | **The gate:** typecheck + ESLint (0 warnings) + Prettier check + unit tests      |
+| `npm test`                            | Vitest unit tests (`src/**/*.test.ts`, node environment)                         |
+| `npm run trace`                       | Prints the detector's timeline vs. ground truth for the synthetic demo apartment |
+| `npm run build`                       | Static export to `out/` (set `NEXT_PUBLIC_BASE_PATH=/spectrometer` for Pages)    |
+| `npm run screenshots`                 | E2E smoke test on `out/` + regenerates `docs/screenshots/*.png` (needs a build)  |
+| `npm run lint:fix` / `npm run format` | Auto-fix lint / format                                                           |
+
+Definition of done for any change: `npm run check` passes. For UI changes, also look at the running app
+(see "Verifying UI changes"). For DSP or detector changes, also read the `npm run trace` output.
+
+## Stack
+
+Next.js 16 (App Router, `output: "export"`), React 19 + React Compiler, MUI 9 (Emotion), TypeScript 6
+(strict), zustand, Vitest, Playwright (screenshots only), ESLint 9 flat config (`next/core-web-vitals`,
+`typescript-eslint` strict + stylistic type-checked, `react-hooks` incl. React Compiler rules), Prettier.
+
+## Architecture
+
+```
+src/
+  dsp/            Pure TypeScript signal processing. No DOM, no React. Runs in the browser AND in tests.
+    fft.ts          Radix-2 FFT, Hann window, power spectrum in dBFS(RMS)
+    analyzer.ts     Sample stream → overlapping frames (power, dB, 1/12-octave bands)
+    bands.ts        Fixed 1/12-octave band grid (15.6 Hz – 32 kHz), independent of FFT size
+    logGrid.ts      Fixed 2048-cell log-frequency display grid (10 Hz – Nyquist)
+    tonal.ts        Narrowband peak finder (hums, whines) + tonal matching
+    baseline.ts     Baseline capture (mean band levels, std, display-grid spectrum, weighted levels)
+    detector.ts     The recogniser: presence matching of known profiles + unknown-event clustering
+    pipeline.ts     Wires the above together per frame. The browser engine and the tests both use it
+    calibration.ts  UMIK-1 / REW calibration file parser, SPL offset
+    demoScene.ts    Deterministic synthetic apartment (fridge, technical room hum, kettle)
+    colormaps.ts, units.ts, wav.ts
+  audio/
+    engine.ts       AudioContext + AudioWorklet tap (mic) or demo synth → pipeline → history
+    history.ts      Ring buffer of display rows (2048 cells × 4096 rows) read by the renderers
+  state/
+    store.ts        zustand store: settings, workspaces (mic persisted / demo ephemeral), runtime state
+    types.ts        SoundProfile, SoundEvent, Clip, Settings
+  components/     React UI. Canvas/WebGL renderers run their own rAF loops
+    spectrogram/    WebGL2 spectrogram (SpectrogramGL.ts) + overlay canvas (axes, boxes, crosshair)
+    sidebar/        Now hearing, stat tiles, sources gallery, activity log, clips
+  lib/            Scales, formatting, canvas helpers, isolate mask
+scripts/
+  screenshots.mjs   E2E smoke test + README screenshots (drives the app via window.spectrometer)
+  detector-trace.ts Detector timeline printer (`npm run trace`)
+```
+
+Data flow per frame (~21 ms hop): `AudioWorklet chunk → AnalysisPipeline.push → Frame` → display row
+into `SpectrogramHistory`, detector outputs → `store.handleOutputs`, and a throttled `tick` (8 Hz) →
+store → React. The renderers (spectrogram, event lane, spectrum) never get React state per frame. They
+read `useStore.getState()` and `engine.history` inside `requestAnimationFrame`.
+
+## Invariants: don't break these
+
+- **Units.** Everything in `src/dsp` is uncalibrated **dBFS RMS** (a full-scale sine reads −3.01 dB).
+  The calibration curve and the SPL offset (`124 − SensFactor + trim`) are applied only for display, in
+  `engine.ts` and `pipeline.binCorrection`/`gridCorrection`. Baselines and signatures are stored
+  uncalibrated so they survive calibration changes.
+- **Signatures** are `number[BAND_COUNT]` of mean excess dB over the reference, with values `< SIG_MIN_DB`
+  set to 0. The band grid is fixed. Never make it depend on FFT size or sample rate, or stored profiles
+  break.
+- **`src/dsp` stays pure** (no `window`, no React, deterministic given its inputs). It must be testable in
+  node.
+- **Static export only.** No API routes, server actions, `next/image` optimisation, or runtime env. Asset
+  URLs must respect `basePath` (the AudioWorklet is loaded from a Blob URL for this reason).
+- **Browser-only modules** (Web Audio, WebGL, localStorage) load through `next/dynamic(..., { ssr: false })`
+  in `src/app/page.tsx`. Keep it that way.
+- **Measurement input:** `getUserMedia` with echoCancellation/noiseSuppression/autoGainControl disabled.
+  The AudioContext runs at the track's native sample rate (full bandwidth up to Nyquist).
+- **Performance:** the pipeline must stay well above real time (the trace prints the factor, about 15–20×
+  on a laptop). Avoid allocations in per-frame paths (`push`, `process`, render loops).
+- **React Compiler** is on. Follow the `react-hooks` lint rules: no ref reads during render, no
+  `setState` synchronously in effects, no impure calls (`Date.now()`) in render (use `useNow`).
+
+## The detector, briefly
+
+1. Band levels are smoothed in dB (τ 0.35 s). The reference is the baseline, or an adaptive noise floor
+   until one exists.
+2. **Presence (known profiles):** each frame, `score = coverage × (0.3 + 0.7·shapeCorr) × tonalFactor`.
+   Hysteresis is on ≥ 0.55 for 0.8 s and off < 0.35 for 1.6 s. Several profiles can be present at
+   once. Bands much louder than a profile expects are left out of its shape score, so overlapping
+   sounds don't hide it.
+3. **Unknown events:** excess not explained by present profiles. When one ends (≥ `minEventSec`), its
+   signature is compared to all profiles. Similarity ≥ `matchThreshold` counts as an occurrence
+   (`via: "cluster"`); otherwise a new unnamed profile ("Unknown n") is created.
+4. Profiles slowly learn from new occurrences (`LEARN_RATE`) unless `learn` is off.
+
+When tuning: change one thing, run `npm run trace`, and compare against the printed ground truth. Then
+run `npm test`. `src/dsp/detector.test.ts` encodes the behaviour the product depends on.
+
+Known limitation: sweeping tones (the kettle) match the static band template weakly, so they are
+recognised late or as `cluster` matches after the fact.
+
+## Verifying UI changes
+
+1. Start the dev server (`.claude/launch.json` config `dev`, or `npm run dev`).
+2. Click **Try the demo apartment**, or call `await window.spectrometer.store.getState().start("demo")`.
+   The demo captures its own baseline in the first 5 s. Fridge cycles start at 7 s, the technical room at
+   33 s, the kettle at 62 s.
+3. Automation hook: `window.spectrometer.store` (zustand store: `getState()`, `setState`, all actions) and
+   `window.spectrometer.engine()` (the `AudioEngine`, e.g. `engine().history.latestTime`).
+4. For a full end-to-end check: `npm run build && npm run screenshots`. It fails if the demo does not
+   produce a baseline, three learned sources, and a live recognition.
+
+Real microphones cannot be tested headlessly. If you change `engine.ts` mic code, say so in your summary
+so a human can test with hardware.
+
+## Conventions
+
+- MUI `sx` with tokens from `src/app/theme.ts` (`tokens.*`). Dark-only UI. Monospace (`tokens.mono`)
+  and tabular numbers for readouts. Always show units.
+- Canvas drawing: size with `fitCanvas`, loop with `startLoop`. Share pointer state via `hover`
+  (`src/lib/format.ts`).
+- State: add actions to `src/state/store.ts`. Components select narrow slices (`useStore((s) => s.x)`).
+- Imports use `@/…`. Type-only imports use inline `type`.
+- Keep the README concise. If the UI changes visibly, regenerate screenshots with `npm run screenshots`.
+- UX direction and rationale: `docs/ux-research.md`.

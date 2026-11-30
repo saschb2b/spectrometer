@@ -1,0 +1,467 @@
+"use client";
+
+import { create } from "zustand";
+import { createJSONStorage, persist } from "zustand/middleware";
+import {
+  type AudioEngine,
+  type EngineTick,
+  type SourceKind,
+  type StreamInfo,
+  getEngine,
+} from "@/audio/engine";
+import { DEFAULT_DETECTOR_SETTINGS, type DetectorOutput, type DetectorProfile } from "@/dsp/detector";
+import type { Clip, Settings, SoundEvent, SoundProfile, Workspace } from "./types";
+
+export const PROFILE_COLORS = [
+  "#FF5C8A",
+  "#F5B841",
+  "#2DD4BF",
+  "#A78BFA",
+  "#60A5FA",
+  "#FB923C",
+  "#A3E635",
+  "#F472B6",
+  "#38BDF8",
+  "#FACC15",
+];
+
+const MAX_EVENTS = 2000;
+
+export const DEFAULT_SETTINGS: Settings = {
+  fftSize: 8192,
+  colormap: "magma",
+  freqScale: "log",
+  freqMin: 20,
+  spanSec: 30,
+  dbMin: -110,
+  dbMax: -20,
+  deltaView: false,
+  showBoxes: true,
+  showGuides: false,
+  guideHz: 50,
+  weighting: "A",
+  detector: DEFAULT_DETECTOR_SETTINGS,
+  calibration: null,
+  trimDb: 0,
+  baselineSec: 10,
+  deviceId: null,
+};
+
+const emptyWorkspace = (): Workspace => ({ baseline: null, profiles: [], events: [], unknownCounter: 0 });
+
+export type Status = "idle" | "starting" | "running" | "error";
+
+interface State {
+  settings: Settings;
+  workspaces: Record<SourceKind, Workspace>;
+  activeKind: SourceKind;
+  status: Status;
+  error: string | null;
+  stream: StreamInfo | null;
+  tick: EngineTick | null;
+  /** Live view follows the newest data; otherwise the view is frozen at `viewEnd` (stream s). */
+  live: boolean;
+  viewEnd: number;
+  clips: Clip[];
+  settingsOpen: boolean;
+  selectedProfileId: string | null;
+  highlightEventId: string | null;
+  /** Source whose frequency footprint is isolated in the spectrogram. */
+  isolateId: string | null;
+}
+
+interface Actions {
+  setSettings: (patch: Partial<Settings>) => void;
+  start: (kind: SourceKind, deviceId?: string | null) => Promise<void>;
+  stop: () => Promise<void>;
+  captureBaseline: () => void;
+  cancelBaseline: () => void;
+  clearBaseline: () => void;
+  toggleRecording: () => void;
+  saveLastSeconds: (seconds: number) => void;
+  deleteClip: (id: string) => void;
+  updateProfile: (id: string, patch: Partial<SoundProfile>) => void;
+  deleteProfile: (id: string) => void;
+  mergeProfile: (fromId: string, intoId: string) => void;
+  clearHistory: () => void;
+  goLive: () => void;
+  freezeAt: (time: number) => void;
+  focusEvent: (event: SoundEvent) => void;
+  setSettingsOpen: (open: boolean) => void;
+  selectProfile: (id: string | null) => void;
+  setIsolate: (id: string | null) => void;
+  importWorkspace: (ws: Workspace) => void;
+}
+
+export type Store = State & Actions;
+
+const newId = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
+
+function toDetectorProfiles(ws: Workspace): DetectorProfile[] {
+  return ws.profiles.map((p) => ({ id: p.id, signature: p.signature, tonal: p.tonal, learn: p.learn }));
+}
+
+let engineRef: AudioEngine | null = null;
+
+export const useStore = create<Store>()(
+  persist(
+    (set, get) => {
+      const patchWs = (fn: (w: Workspace) => Workspace) => {
+        const kind = get().activeKind;
+        set((s) => ({ workspaces: { ...s.workspaces, [kind]: fn(s.workspaces[kind]) } }));
+      };
+
+      const engine = (): AudioEngine => {
+        if (engineRef) return engineRef;
+        const s = get().settings;
+        engineRef = getEngine({
+          fftSize: s.fftSize,
+          calibration: s.calibration,
+          trimDb: s.trimDb,
+          detector: s.detector,
+          weighting: s.weighting,
+        });
+        engineRef.handlers = {
+          onTick: (tick) => {
+            set({ tick });
+          },
+          onOutputs: (outputs, stream) => {
+            handleOutputs(outputs, stream);
+          },
+          onBaseline: (baseline) => {
+            patchWs((w) => ({ ...w, baseline }));
+          },
+          onEnded: (reason) => {
+            set({ status: "error", error: reason, stream: null, tick: null, live: true });
+          },
+        };
+        return engineRef;
+      };
+
+      const handleOutputs = (outputs: DetectorOutput[], stream: StreamInfo) => {
+        patchWs((w) => {
+          let profiles = w.profiles;
+          let events = w.events;
+          let counter = w.unknownCounter;
+          for (const o of outputs) {
+            if (o.type === "new-profile") {
+              counter++;
+              profiles = [
+                ...profiles,
+                {
+                  id: o.profile.id,
+                  name: `Unknown ${counter}`,
+                  named: false,
+                  color: PROFILE_COLORS[(profiles.length + 2) % PROFILE_COLORS.length],
+                  signature: o.profile.signature,
+                  tonal: o.profile.tonal,
+                  learn: true,
+                  muted: false,
+                  createdAt: Date.now(),
+                  occurrences: 0,
+                  totalSec: 0,
+                  lastSeen: Date.now(),
+                  peakExcessDb: 0,
+                  freqLo: 0,
+                  freqHi: 0,
+                },
+              ];
+            } else if (o.type === "profile-learned") {
+              profiles = profiles.map((p) =>
+                p.id === o.id ? { ...p, signature: o.signature, tonal: o.tonal } : p,
+              );
+            } else {
+              const oc = o.occurrence;
+              const ev: SoundEvent = {
+                id: newId(),
+                profileId: oc.profileId,
+                sessionId: stream.sessionId,
+                t0: oc.t0,
+                t1: oc.t1,
+                start: stream.startedAt + oc.t0 * 1000,
+                end: stream.startedAt + oc.t1 * 1000,
+                confidence: oc.confidence,
+                peakExcessDb: oc.peakExcessDb,
+                meanExcessDb: oc.meanExcessDb,
+                freqLo: oc.freqLo,
+                freqHi: oc.freqHi,
+                tonal: oc.tonal,
+                via: oc.via,
+              };
+              events = [ev, ...events].slice(0, MAX_EVENTS);
+              profiles = profiles.map((p) =>
+                p.id === oc.profileId
+                  ? {
+                      ...p,
+                      occurrences: p.occurrences + 1,
+                      totalSec: p.totalSec + (oc.t1 - oc.t0),
+                      lastSeen: ev.end,
+                      peakExcessDb: Math.max(p.peakExcessDb, oc.peakExcessDb),
+                      freqLo: oc.freqLo,
+                      freqHi: oc.freqHi,
+                    }
+                  : p,
+              );
+            }
+          }
+          return { ...w, profiles, events, unknownCounter: counter };
+        });
+      };
+
+      return {
+        settings: DEFAULT_SETTINGS,
+        workspaces: { mic: emptyWorkspace(), demo: emptyWorkspace() },
+        activeKind: "mic",
+        status: "idle",
+        error: null,
+        stream: null,
+        tick: null,
+        live: true,
+        viewEnd: 0,
+        clips: [],
+        settingsOpen: false,
+        selectedProfileId: null,
+        highlightEventId: null,
+        isolateId: null,
+
+        setSettings: (patch) => {
+          const settings = { ...get().settings, ...patch };
+          set({ settings });
+          engineRef?.configure({
+            fftSize: settings.fftSize,
+            calibration: settings.calibration,
+            trimDb: settings.trimDb,
+            detector: settings.detector,
+            weighting: settings.weighting,
+          });
+        },
+
+        start: async (kind, deviceId) => {
+          const eng = engine();
+          set({ status: "starting", error: null, activeKind: kind, live: true });
+          if (kind === "demo") set((s) => ({ workspaces: { ...s.workspaces, demo: emptyWorkspace() } }));
+          const w = get().workspaces[kind];
+          eng.setProfiles(toDetectorProfiles(w));
+          eng.setBaseline(w.baseline);
+          try {
+            const id = deviceId === undefined ? get().settings.deviceId : deviceId;
+            const stream = kind === "demo" ? await eng.startDemo() : await eng.startMic(id);
+            if (kind === "mic") set((s) => ({ settings: { ...s.settings, deviceId: id ?? null } }));
+            set({ status: "running", stream });
+            // The demo starts with a few quiet seconds: use them as its baseline.
+            if (kind === "demo") eng.startBaseline(5);
+          } catch (err) {
+            const message =
+              err instanceof DOMException && err.name === "NotAllowedError"
+                ? "Microphone access was blocked. Allow it in the browser's site settings and try again."
+                : err instanceof DOMException && err.name === "NotFoundError"
+                  ? "No microphone found. Connect your measurement mic and try again."
+                  : err instanceof Error
+                    ? err.message
+                    : String(err);
+            set({ status: "error", error: message, stream: null });
+          }
+        },
+
+        stop: async () => {
+          await engineRef?.stop();
+          set({ status: "idle", stream: null, tick: null, live: true });
+        },
+
+        captureBaseline: () => {
+          engineRef?.startBaseline(get().settings.baselineSec);
+        },
+        cancelBaseline: () => {
+          engineRef?.cancelBaseline();
+        },
+        clearBaseline: () => {
+          patchWs((w) => ({ ...w, baseline: null }));
+          engineRef?.setBaseline(null);
+        },
+
+        toggleRecording: () => {
+          const eng = engineRef;
+          const stream = get().stream;
+          if (!eng || !stream) return;
+          if (get().tick?.recordingSec == null) {
+            eng.startRecording();
+            return;
+          }
+          const rec = eng.stopRecording();
+          if (!rec) return;
+          const durationSec = rec.samples.length / rec.sampleRate;
+          set((s) => ({
+            clips: [
+              {
+                id: newId(),
+                name: `Recording ${s.clips.length + 1}`,
+                createdAt: Date.now(),
+                durationSec,
+                sampleRate: rec.sampleRate,
+                samples: rec.samples,
+                sessionId: stream.sessionId,
+                t0: rec.endTime - durationSec,
+                t1: rec.endTime,
+              },
+              ...s.clips,
+            ],
+          }));
+        },
+
+        saveLastSeconds: (seconds) => {
+          const rec = engineRef?.lastSeconds(seconds);
+          const stream = get().stream;
+          if (!rec || !stream) return;
+          const durationSec = rec.samples.length / rec.sampleRate;
+          set((s) => ({
+            clips: [
+              {
+                id: newId(),
+                name: `Last ${Math.round(durationSec)} s`,
+                createdAt: Date.now(),
+                durationSec,
+                sampleRate: rec.sampleRate,
+                samples: rec.samples,
+                sessionId: stream.sessionId,
+                t0: rec.endTime - durationSec,
+                t1: rec.endTime,
+              },
+              ...s.clips,
+            ],
+          }));
+        },
+
+        deleteClip: (id) => {
+          set((s) => ({ clips: s.clips.filter((c) => c.id !== id) }));
+        },
+
+        updateProfile: (id, patch) => {
+          patchWs((w) => ({
+            ...w,
+            profiles: w.profiles.map((p) => (p.id === id ? { ...p, ...patch } : p)),
+          }));
+        },
+
+        deleteProfile: (id) => {
+          patchWs((w) => ({
+            ...w,
+            profiles: w.profiles.filter((p) => p.id !== id),
+            events: w.events.filter((e) => e.profileId !== id),
+          }));
+          set((s) => ({ selectedProfileId: null, isolateId: s.isolateId === id ? null : s.isolateId }));
+        },
+
+        mergeProfile: (fromId, intoId) => {
+          patchWs((w) => {
+            const from = w.profiles.find((p) => p.id === fromId);
+            const into = w.profiles.find((p) => p.id === intoId);
+            if (!from || !into) return w;
+            const total = from.occurrences + into.occurrences || 1;
+            const wf = from.occurrences / total;
+            const merged: SoundProfile = {
+              ...into,
+              signature: into.signature.map((v, i) => {
+                const m = v * (1 - wf) + (from.signature[i] ?? 0) * wf;
+                return m >= 3 ? Math.round(m * 10) / 10 : 0;
+              }),
+              tonal: [...new Set([...into.tonal, ...from.tonal])].sort((a, b) => a - b).slice(0, 8),
+              occurrences: into.occurrences + from.occurrences,
+              totalSec: into.totalSec + from.totalSec,
+              lastSeen: Math.max(into.lastSeen, from.lastSeen),
+              peakExcessDb: Math.max(into.peakExcessDb, from.peakExcessDb),
+            };
+            return {
+              ...w,
+              profiles: w.profiles.filter((p) => p.id !== fromId).map((p) => (p.id === intoId ? merged : p)),
+              events: w.events.map((e) => (e.profileId === fromId ? { ...e, profileId: intoId } : e)),
+            };
+          });
+          set({ selectedProfileId: intoId });
+        },
+
+        clearHistory: () => {
+          patchWs((w) => ({
+            ...w,
+            events: [],
+            profiles: w.profiles.map((p) => ({ ...p, occurrences: 0, totalSec: 0 })),
+          }));
+        },
+
+        goLive: () => {
+          set({ live: true, highlightEventId: null });
+        },
+        freezeAt: (time) => {
+          set({ live: false, viewEnd: time });
+        },
+        focusEvent: (event) => {
+          const s = get();
+          const span = s.settings.spanSec;
+          if (s.stream?.sessionId === event.sessionId) {
+            const center = (event.t0 + event.t1) / 2;
+            const end = Math.max(event.t1 + 2, center + span / 2);
+            set({ live: false, viewEnd: end, highlightEventId: event.id });
+          } else set({ highlightEventId: event.id });
+        },
+        setSettingsOpen: (open) => {
+          set({ settingsOpen: open });
+        },
+        selectProfile: (id) => {
+          set({ selectedProfileId: id });
+        },
+        setIsolate: (id) => {
+          set({ isolateId: id });
+        },
+        importWorkspace: (imported) => {
+          patchWs(() => imported);
+          engineRef?.setBaseline(imported.baseline);
+        },
+      };
+    },
+    {
+      name: "spectrometer",
+      version: 1,
+      storage: createJSONStorage(() => localStorage),
+      partialize: (s) => ({
+        settings: s.settings,
+        workspaces: { mic: s.workspaces.mic, demo: emptyWorkspace() },
+      }),
+      merge: (persisted, current) => {
+        const p = persisted as Partial<State> | undefined;
+        return {
+          ...current,
+          settings: { ...current.settings, ...p?.settings },
+          workspaces: { mic: p?.workspaces?.mic ?? current.workspaces.mic, demo: emptyWorkspace() },
+        };
+      },
+    },
+  ),
+);
+
+// Keep the detector's profile set in sync with the store (names/colors don't matter to it).
+let lastProfiles: SoundProfile[] | null = null;
+useStore.subscribe((s) => {
+  const profiles = s.workspaces[s.activeKind].profiles;
+  if (profiles === lastProfiles || !engineRef) return;
+  lastProfiles = profiles;
+  engineRef.setProfiles(
+    profiles.map((p) => ({ id: p.id, signature: p.signature, tonal: p.tonal, learn: p.learn })),
+  );
+});
+
+// Automation hook for e2e tests, screenshot scripts and coding agents (see AGENTS.md).
+declare global {
+  interface Window {
+    spectrometer?: { store: typeof useStore; engine: () => AudioEngine | null };
+  }
+}
+if (typeof window !== "undefined") {
+  window.spectrometer = { store: useStore, engine: () => engineRef };
+}
+
+export function useWorkspace(): Workspace {
+  return useStore((s) => s.workspaces[s.activeKind]);
+}
+
+export function getEngineIfReady(): AudioEngine | null {
+  return engineRef;
+}
